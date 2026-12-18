@@ -1,0 +1,27 @@
+# Pythonキャッシュ
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 仮想環境
+.venv/
+venv/
+env/
+
+# テストプレイのセーブデータ（GitHubには上げない）
+data/save_encyclopedia.json
+
+# Excelの一時ファイル
+~$*.xlsx
+
+# 開発中のメモ・バックアップ・日本語ファイル名（GitHub公開から除外）
+txtファイル群/
+UI.pptx
+キーの操作一覧図.webp
+ローグライク完成計画(仮称).md
+ローグライク開発：データ追加・調整・削除リファレンス.md
+課題07の案.txt
+
+# OS生成ファイル
+.DS_Store
+Thumbs.db
