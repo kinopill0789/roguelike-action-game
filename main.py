@@ -1,7 +1,6 @@
 import random
 import sys
 import pygame
-import sys
 from src.settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS,
     WALL_THICKNESS, PLAYER_SIZE, DIRS, COLOR_BG, DEBUG_MODE
@@ -1212,11 +1211,10 @@ if __name__ == "__main__":
   try:
     main()
   except SystemExit:
-    pass  # 正常終了時は何もしない
+    pass
   except Exception as e:
     import traceback
 
     traceback.print_exc()
-    # 黒い画面があるとき（python main.py 実行時）だけ Enter 待ちにする
     if sys.stdin is not None:
-      input("エラーが発生しました。Enterキーを押して終了してください...")
+      input("Enterキーを押して終了...")
