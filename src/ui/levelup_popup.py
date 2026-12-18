@@ -5,11 +5,11 @@ import pygame
 from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
 
 RARITY_COLORS = {
-    "normal": (80, 200, 120),   # 緑
+    "normal": (80, 200, 120),
     "ノーマル": (80, 200, 120),
-    "rare": (70, 160, 235),     # 青
+    "rare": (70, 160, 235),
     "レア": (70, 160, 235),
-    "legend": (160, 70, 180),   # 紫
+    "legend": (160, 70, 180),
     "レジェンド": (160, 70, 180),
 }
 
@@ -42,7 +42,6 @@ class LevelUpPopup:
     self.font_sub = pygame.font.SysFont("meiryo", 22)
     self.font_card = pygame.font.SysFont("meiryo", 20)
 
-    # ボタンRect
     self.reroll_rect = pygame.Rect(
         SCREEN_WIDTH // 2 - 220, SCREEN_HEIGHT - 110, 180, 56)
     self.confirm_rect = pygame.Rect(
@@ -68,7 +67,6 @@ class LevelUpPopup:
     return pygame.Rect(start_x + i * (card_w + gap), y, card_w, card_h)
 
   def handle_event(self, event: pygame.event.Event) -> dict | None:
-    """決定されたら選ばれたスキルdictを返す"""
     if not self.active:
       return None
 
@@ -103,19 +101,16 @@ class LevelUpPopup:
     if not self.active:
       return
 
-    # 半透明オーバーレイ
     overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 170))
     surface.blit(overlay, (0, 0))
 
-    # タイトル
     title = self.font_title.render("レベルアップ！", True, (255, 225, 60))
     sub = self.font_sub.render(
         "スキルを一つ選んでください（←/→・クリックで選択 / Enterで決定）", True, (240, 240, 240))
     surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 85)))
     surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH // 2, 135)))
 
-    # 3枚のカード
     for i, skill in enumerate(self.choices):
       rect = self._get_card_rect(i)
       rarity = str(skill.get("rarity", "Normal")).strip()
@@ -141,14 +136,12 @@ class LevelUpPopup:
       surface.blit(d_txt, d_txt.get_rect(
           center=(rect.centerx, rect.top + 220)))
 
-    # リロールボタン（使用後はグレーアウト）
     r_color = (110, 110, 110) if self.rerolled else (90, 140, 220)
     pygame.draw.rect(surface, r_color, self.reroll_rect, border_radius=12)
     rt = self.font_sub.render(
         "リロール" if not self.rerolled else "使用済", True, (255, 255, 255))
     surface.blit(rt, rt.get_rect(center=self.reroll_rect.center))
 
-    # 決定ボタン
     pygame.draw.rect(surface, (250, 215, 40),
                      self.confirm_rect, border_radius=12)
     ct = self.font_sub.render("決定", True, (30, 30, 30))

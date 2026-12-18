@@ -3,12 +3,10 @@ import pygame
 
 
 class AssetManager:
-  """assets/images/ 内の画像を安全に読み込み・サイズ調整・キャッシュするクラス"""
 
   def __init__(self, base_dir: str = "assets/images"):
     self.base_dir = base_dir
     self.cache: dict[tuple[str, int, int], pygame.Surface | None] = {}
-    # フォルダがなければ自動作成
     os.makedirs(self.base_dir, exist_ok=True)
     for sub in ("enemies", "weapons", "items", "tiles", "player"):
       os.makedirs(os.path.join(self.base_dir, sub), exist_ok=True)
@@ -26,7 +24,6 @@ class AssetManager:
     return None
 
   def get_image(self, rel_path: str | None, width: int, height: int) -> pygame.Surface | None:
-    """指定サイズの画像を返す（なければ None を返すので仮描画にフォールバックできる）"""
     if not rel_path:
       return None
     key = (rel_path, width, height)

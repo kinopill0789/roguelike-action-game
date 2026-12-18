@@ -3,7 +3,6 @@ import pygame
 
 
 class SoundManager:
-  """assets/sounds/ 内のBGM・効果音を安全に読み込んで再生するクラス"""
 
   def __init__(self, se_dir: str = "assets/sounds/se", bgm_dir: str = "assets/sounds/bgm"):
     self.se_dir = se_dir
@@ -13,11 +12,9 @@ class SoundManager:
     self.bgm_volume = 0.4
     self.current_bgm: str | None = None
 
-    # フォルダがなければ自動作成しておく
     os.makedirs(self.se_dir, exist_ok=True)
     os.makedirs(self.bgm_dir, exist_ok=True)
 
-    # mixer がまだ初期化されていなければ安全に初期化
     if not pygame.mixer.get_init():
       try:
         pygame.mixer.init()
@@ -25,7 +22,6 @@ class SoundManager:
         pass
 
   def _find_file(self, directory: str, name: str) -> str | None:
-    """拡張子付きでも拡張子なしでもファイルを探す"""
     if not name:
       return None
     direct_path = os.path.join(directory, name)
@@ -38,7 +34,6 @@ class SoundManager:
     return None
 
   def play_se(self, name: str):
-    """効果音を再生（ファイルがなければ何もしない）"""
     if not pygame.mixer.get_init() or not name:
       return
     if name not in self.se_cache:
@@ -58,7 +53,6 @@ class SoundManager:
       snd.play()
 
   def play_bgm(self, name: str, loops: int = -1):
-    """BGMを再生（同じ曲なら再生し直さない）"""
     if not pygame.mixer.get_init() or not name:
       return
     if self.current_bgm == name:

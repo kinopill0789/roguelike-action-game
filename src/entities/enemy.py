@@ -14,7 +14,6 @@ DIFFICULTY_PARAMS = {
 
 
 class EnemyProjectile:
-  """敵・ボスが撃つ弾（放射状弾幕などで使用）"""
 
   def __init__(self, x: float, y: float, vel: pygame.Vector2, damage: int, radius: int = 9, color=(255, 110, 180)):
     self.pos = pygame.Vector2(x, y)
@@ -28,7 +27,6 @@ class EnemyProjectile:
   def update(self, dt: float) -> bool:
     self.pos += self.vel * dt
     self.rect.center = (int(self.pos.x), int(self.pos.y))
-    # 壁の外に出たら消える
     if (
         self.pos.x < WALL_THICKNESS
         or self.pos.x > SCREEN_WIDTH - WALL_THICKNESS
@@ -46,7 +44,6 @@ class EnemyProjectile:
 
 
 class Shockwave:
-  """ボスの周囲へ広がるリング状の衝撃波"""
 
   def __init__(self, x: float, y: float, damage: int, max_radius: float = 210.0, speed: float = 280.0):
     self.pos = pygame.Vector2(x, y)
@@ -83,7 +80,7 @@ class Enemy:
     self.data = data
     self.id = data.get("id", "slime")
     self.name = data.get("name", "スライム")
-    self.rank = data.get("rank", "weak")  # weak / strong / boss
+    self.rank = data.get("rank", "weak")
     self.difficulty = difficulty if difficulty in DIFFICULTY_PARAMS else "normal"
     p = DIFFICULTY_PARAMS[self.difficulty]
 
@@ -99,14 +96,12 @@ class Enemy:
     self.strafe_power = p["strafe"]
     self.strafe_dir = 1 if (int(x) + int(y)) % 2 == 0 else -1
 
-    # json の action_1 / action_2 から使える特殊技を読み込む
     self.actions = [a for a in (
         data.get("action_1"), data.get("action_2")) if a]
     self.action_cooldown = 2.6 * self.cd_mult
     self.action_index = 0
     self.pending_action: str | None = None
 
-    # 敵が放った弾と衝撃波（enemy.py 内で完結して管理）
     self.projectiles: list[EnemyProjectile] = []
     self.shockwaves: list[Shockwave] = []
 
@@ -121,14 +116,12 @@ class Enemy:
     self.knockback_vel = pygame.Vector2(0, 0)
     self.pit_fall_timer = 0.0
 
-    # 攻撃ステート: "chase" | "windup" | "attack" | "special_windup"
     self.state = "chase"
     self.state_timer = 0.0
     self.attack_dir = pygame.Vector2(1, 0)
     self.attack_has_hit = False
     self.attack_rect: pygame.Rect | None = None
 
-    # ▼ 追加：json の "texture" から画像パスを受け取る（例: "enemies/XXXX.png"）
     self.texture = data.get("texture")
 
   @property
@@ -152,7 +145,6 @@ class Enemy:
     return any(test_rect.colliderect(pit["rect"]) for pit in pits)
 
   def _move_avoiding_pits(self, step: pygame.Vector2, pits: list[dict]):
-    """奈落を避けて移動（Xだけ／Yだけも試して自然に回り込む）"""
     if not pits:
       self.pos += step
       return
@@ -170,7 +162,6 @@ class Enemy:
       return
 
   def _execute_special_action(self, action_name: str):
-    """json で指定された特殊技を発動する"""
     if action_name == "shockwave":
       self.shockwaves.append(
           Shockwave(self.pos.x, self.pos.y, damage=max(1, int(self.atk * 0.9))))
@@ -185,7 +176,6 @@ class Enemy:
             self.pos.x, self.pos.y, vel, damage=dmg))
 
   def check_special_hit(self, player_rect: pygame.Rect) -> int:
-    """敵の弾や衝撃波がプレイヤーに当たったか判定し、合計ダメージを返す"""
     total_dmg = 0
     kept_proj = []
     for p in self.projectiles:
@@ -211,7 +201,6 @@ class Enemy:
     if self.action_cooldown > 0:
       self.action_cooldown -= dt
 
-    # すでに撃った弾・衝撃波の更新
     self.projectiles = [p for p in self.projectiles if p.update(dt)]
     self.shockwaves = [sw for sw in self.shockwaves if sw.update(dt)]
 
@@ -220,7 +209,6 @@ class Enemy:
 
     if self.state == "chase":
       self.attack_rect = None
-      # 特殊技が設定されていてクールダウンが終わったら発動の予備動作へ
       if self.actions and self.action_cooldown <= 0 and dist <= self.detect_range:
         self.pending_action = self.actions[self.action_index % len(
             self.actions)]
@@ -285,7 +273,6 @@ class Enemy:
     self.rect.center = (int(self.pos.x), int(self.pos.y))
 
   def draw(self, surface: pygame.Surface):
-    # 衝撃波は敵本体の下に描画
     for sw in self.shockwaves:
       sw.draw(surface)
 
@@ -312,7 +299,6 @@ class Enemy:
               3) if self.state == "chase" else 0
     draw_rect = self.rect.move(shake_x, bob)
 
-    # ▼ 差し替え：画像があれば画像を描画、なければ今まで通りの仮の四角を描画
     img = _ASSETS.get_image(self.texture, draw_rect.w,
                             draw_rect.h) if self.texture else None
     if img is not None:
@@ -326,7 +312,6 @@ class Enemy:
       atk_surf.fill((255, 80, 80, 110))
       surface.blit(atk_surf, self.attack_rect.topleft)
 
-    # 弾は敵本体の手前に描画
     for p in self.projectiles:
       p.draw(surface)
 

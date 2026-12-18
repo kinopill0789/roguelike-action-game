@@ -16,36 +16,29 @@ class Player:
     self.rect.center = (int(x), int(y))
     self.pos = pygame.Vector2(self.rect.center)
     self.facing = pygame.Vector2(0, 1)
-    self.facing_dir = "down"   # "down" | "up" | "left" | "right"
+    self.facing_dir = "down"
     self.attack_lock_timer = 0.0
-    # 近接3連コンボ用
-    self.combo_step = 0        # 0=1撃目(右), 1=2撃目(左), 2=3撃目(フィニッシュ)
+    self.combo_step = 0
     self.combo_reset_timer = 0.0
 
-    # ステータス
     self.hp = 100
     self.max_hp = 100
     self.base_atk = 5
     self.level = 1
     self.exp = 0
 
-    # 武器スロット2枠
     self.weapon_slots: list[Weapon | None] = [initial_weapon, sub_weapon]
     self.active_slot = 0
 
-    # 攻撃クールタイム・バフ
     self.attack_timer = 0.0
     self.next_attack_multiplier = 1.0
 
-    # 回避ステート
     self.dodge_cooldown = 0.0
     self.dodge_startup_timer = 0.0
     self.dodge_active_timer = 0.0
     self.dodge_dir = pygame.Vector2(0, 1)
 
-    # 即時防御ステート
     self.is_guarding = False
-    # 奈落判定
     self.entry_pos = self.pos.copy()
     self.pit_fall_timer = 0.0
 
@@ -54,7 +47,6 @@ class Player:
     return self.weapon_slots[self.active_slot]
 
   def _update_facing_dir(self, vec: pygame.Vector2):
-    """向きベクトルから up/down/left/right を判定"""
     if vec.length_squared() == 0:
       return
     if abs(vec.x) >= abs(vec.y):
@@ -63,13 +55,11 @@ class Player:
       self.facing_dir = "down" if vec.y > 0 else "up"
 
   def switch_weapon(self):
-    """Qキーでスロット1 <-> 2を切り替え"""
     other = 1 - self.active_slot
     if self.weapon_slots[other] is not None:
       self.active_slot = other
 
   def start_dodge(self):
-    """武器性能に応じた回避を開始"""
     if self.dodge_cooldown > 0 or self.dodge_startup_timer > 0 or self.dodge_active_timer > 0:
       return
     w = self.current_weapon
@@ -84,7 +74,6 @@ class Player:
       trigger_effect(w.effect_id, self)
 
   def try_attack(self, slashes: list[SlashEffect], projectiles: list[Projectile]):
-    """現在の武器で攻撃（近接は3連コンボ / 遠距離は弾）"""
     if self.attack_timer > 0 or self.dodge_startup_timer > 0:
       return
     w = self.current_weapon
@@ -197,7 +186,6 @@ class Player:
     self.rect.center = (int(self.pos.x), int(self.pos.y))
 
   def _get_directional_image(self, width: int, height: int) -> pygame.Surface | None:
-    """向き・状態に応じた画像を取得（左向きが無ければ右向きを自動反転）"""
     if self.dodge_active_timer > 0:
       dodge_img = _ASSETS.get_image("player/player_dodge.png", width, height)
       if dodge_img is not None:
@@ -208,13 +196,11 @@ class Player:
     if img is not None:
       return img
 
-    # 左向き画像がなければ右向き画像を左右反転して代用
     if self.facing_dir == "left":
       right_img = _ASSETS.get_image("player/player_right.png", width, height)
       if right_img is not None:
         return pygame.transform.flip(right_img, True, False)
 
-    # 向き別画像がまだなければ共通の player.png を返す
     return _ASSETS.get_image("player/player.png", width, height)
 
   def draw(self, surface: pygame.Surface, offset_x: float = 0, offset_y: float = 0):

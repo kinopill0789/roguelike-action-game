@@ -4,14 +4,13 @@ from src.systems.asset_manager import AssetManager
 
 _ASSETS = AssetManager()
 
-# 将来アイコン画像（Surface）に差し替えるための仮テキスト定義
 ROOM_ICONS = {
-    "boss": "☠",      # ドクロ（フォント非対応なら "B" に変更OK）
-    "monster": "敵",   # スライム
-    "treasure": "箱",  # チェスト
-    "heal": "泉",      # 回復の泉
-    "entrance": "",    # アイコンなし
-    "empty": "",       # アイコンなし
+    "boss": "☠",
+    "monster": "敵",
+    "treasure": "箱",
+    "heal": "泉",
+    "entrance": "",
+    "empty": "",
 }
 
 
@@ -22,22 +21,16 @@ class InventoryMapUI:
     self.font_item = pygame.font.SysFont("meiryo", 16)
     self.font_icon = pygame.font.SysFont("meiryo", 18, bold=True)
 
-    # カーソル位置: (section, row, col)
-    # section 0 = 装備枠 (1x3: 防具, 武器1, 武器2)
-    # section 1 = バックパック (3x3)
     self.cursor_sec = 1
     self.cursor_r = 0
     self.cursor_c = 0
 
-    # マイクラ風の「持ち上げているアイテム」
     self.held_item: dict | None = None
     self.armor_slot: dict | None = {"name": "革の鎧", "type": "armor"}
-    # バックパック（3x3 = 9マス）
     self.backpack: list[list[dict | None]] = [
         [None for _ in range(3)] for _ in range(3)]
     self.backpack[1][2] = {"name": "回復薬", "type": "item", "id": "potion"}
 
-    # 直近のアイテム使用メッセージ（インベントリ内表示用）
     self.status_msg = ""
     self.status_timer = 0.0
 
@@ -68,7 +61,6 @@ class InventoryMapUI:
     return None
 
   def count_potions(self) -> int:
-    """バックパック内の回復薬の個数を返す"""
     count = 0
     for r in range(3):
       for c in range(3):
@@ -78,7 +70,6 @@ class InventoryMapUI:
     return count
 
   def use_potion_shortcut(self, player) -> str:
-    """ショートカットキー用：バックパックから回復薬を1つ消費して回復"""
     if player.hp >= player.max_hp:
       return "HPはすでに満タンだ！"
     for r in range(3):
@@ -92,7 +83,6 @@ class InventoryMapUI:
     return "回復薬を持っていない！"
 
   def _use_selected_slot(self, player):
-    """インベントリ内で選択中のスロットのアイテムを使う"""
     if self.cursor_sec != 1:
       return
     item = self.backpack[self.cursor_r][self.cursor_c]
@@ -150,7 +140,6 @@ class InventoryMapUI:
       self.backpack[r][c] = item
 
   def _interact_slot(self, player):
-    """持ち上げ / 置く / 入れ替え（マイクラ式）"""
     current = self._get_slot_item(
         player, self.cursor_sec, self.cursor_r, self.cursor_c)
     if self.held_item is None:

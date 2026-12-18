@@ -27,7 +27,6 @@ def load_room_layouts(json_path: str = "data/room_layouts.json") -> list[dict]:
 
 
 class BaseRoom:
-  """全部屋の基底クラス"""
   room_type = "empty"
 
   def __init__(self, gx: int, gy: int):
@@ -39,7 +38,6 @@ class BaseRoom:
     self.enemies = []
     self.spawned = False
 
-    # 障害物（壁・柱）と 奈落（pit）を分離して保持
     self.layout_id = "open"
     self.obstacles: list[dict] = []
     self.pits: list[dict] = []
@@ -63,7 +61,6 @@ class BaseRoom:
         else:
           self.obstacles.append({"rect": rect, "type": otype})
 
-      # 奈落がある場合、15%の確率で1マスを隠し部屋への入口にする
       if self.pits and random.random() < 0.15:
         target = random.choice(self.pits)
         target["is_secret"] = True
@@ -91,7 +88,6 @@ class BaseRoom:
   ):
     ox, oy = int(offset_x), int(offset_y)
 
-    # 壁（外枠）：floor別画像 → 共通画像 → 仮描画の順で自動フォールバック
     wall_img = (
         _ASSETS.get_image(
             f"tiles/wall_{floor_num}f.png", SCREEN_WIDTH, SCREEN_HEIGHT)
@@ -103,7 +99,6 @@ class BaseRoom:
       pygame.draw.rect(surface, COLOR_WALL,
                        (ox, oy, SCREEN_WIDTH, SCREEN_HEIGHT))
 
-    # 床（内側）：遷移中に白く光らないようデフォルトを落ち着いた色に変更
     floor_rect = pygame.Rect(
         ox + WALL_THICKNESS,
         oy + WALL_THICKNESS,
@@ -123,7 +118,6 @@ class BaseRoom:
         floor_color = (90, 75, 115)
       pygame.draw.rect(surface, floor_color, floor_rect)
 
-    # 接続されている方向だけ扉を描画
     for direction in self.neighbors:
       drect = self.get_door_rect(direction).move(ox, oy)
       door_img = _ASSETS.get_image("tiles/door.png", drect.w, drect.h)
@@ -132,7 +126,6 @@ class BaseRoom:
       else:
         pygame.draw.rect(surface, COLOR_DOOR, drect)
 
-    # 奈落（pit）を描画
     for pit in self.pits:
       prect = pit["rect"].move(ox, oy)
       pygame.draw.rect(surface, (15, 15, 20), prect, border_radius=6)
@@ -140,7 +133,6 @@ class BaseRoom:
       pygame.draw.rect(surface, (5, 5, 8), inner, border_radius=4)
       pygame.draw.rect(surface, (70, 70, 85), prect, 2, border_radius=6)
 
-      # 部屋に入った瞬間に1回だけ光る隠し部屋の合図
       if pit["is_secret"] and self.secret_hint_timer > 0:
         alpha = int(min(1.0, self.secret_hint_timer) * 200)
         glow = pygame.Surface((prect.w, prect.h), pygame.SRCALPHA)
@@ -148,7 +140,6 @@ class BaseRoom:
         surface.blit(glow, prect.topleft)
         pygame.draw.rect(surface, (255, 245, 160), prect, 3, border_radius=6)
 
-    # 障害物（柱・壁）を描画
     for ob in self.obstacles:
       orect = ob["rect"].move(ox, oy)
       ob_img = _ASSETS.get_image(f"tiles/{ob['type']}.png", orect.w, orect.h)
@@ -185,7 +176,6 @@ class EmptyRoom(BaseRoom):
 
 
 class SecretRoom(BaseRoom):
-  """奈落の隠し部屋（ボーナス部屋）"""
   room_type = "secret"
 
   def __init__(self, return_room: BaseRoom, secret_kind: str):

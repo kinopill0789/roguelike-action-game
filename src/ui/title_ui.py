@@ -3,41 +3,33 @@ from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
 class TitleUI:
-  """タイトル画面（開始・図鑑・設定）"""
 
   DIFFICULTIES = ["Easy", "Normal", "Hard"]
 
   def __init__(self):
-    self.mode = "main"  # "main" | "start" | "encyclopedia" | "settings"
+    self.mode = "main"
     self.font_title = pygame.font.SysFont("meiryo", 48, bold=True)
     self.font_h2 = pygame.font.SysFont("meiryo", 26, bold=True)
     self.font_btn = pygame.font.SysFont("meiryo", 22, bold=True)
     self.font_text = pygame.font.SysFont("meiryo", 17)
     self.font_small = pygame.font.SysFont("meiryo", 15)
 
-    # 開始設定（名前・難易度）
     self.player_name = "冒険者"
-    self.diff_index = 1  # Normal
+    self.diff_index = 1
 
-    # 設定（オーディオ音量）
     self.bgm_volume = 70
     self.se_volume = 80
 
-    # メインボタンRect
     cx = SCREEN_WIDTH // 2
     self.btn_start = pygame.Rect(cx - 140, 290, 280, 60)
     self.btn_enc = pygame.Rect(cx - 140, 370, 280, 60)
     self.btn_set = pygame.Rect(cx - 140, 450, 280, 60)
 
-    # 共通「戻る」ボタン
     self.btn_back = pygame.Rect(90, SCREEN_HEIGHT - 110, 150, 50)
-    # 開始画面「出発」ボタン
     self.btn_go = pygame.Rect(cx - 130, 470, 260, 60)
-    # 難易度切替ボタン
     self.btn_diff_prev = pygame.Rect(cx - 140, 370, 50, 46)
     self.btn_diff_next = pygame.Rect(cx + 90, 370, 50, 46)
 
-    # 設定画面：音量スライダーバー（クリックで直感的に変更可能）
     self.bgm_bar = pygame.Rect(130, 225, 360, 18)
     self.se_bar = pygame.Rect(130, 315, 360, 18)
 
@@ -196,7 +188,6 @@ class TitleUI:
       hdr = self.font_h2.render("設定", True, (30, 30, 30))
       surface.blit(hdr, (90, 68))
 
-      # --- 左カラム：オーディオ設定 ---
       audio_box = pygame.Rect(90, 120, 440, 290)
       pygame.draw.rect(surface, (248, 245, 225),
                        audio_box, border_radius=8)
@@ -214,7 +205,6 @@ class TitleUI:
           "※ BGM / SEファイル追加後に音量反映されます", True, (110, 110, 110))
       surface.blit(note, (120, 365))
 
-      # --- 右カラム：操作キー一覧 ---
       key_box = pygame.Rect(570, 120, 620, 460)
       pygame.draw.rect(surface, (248, 245, 225), key_box, border_radius=8)
       pygame.draw.rect(surface, (50, 50, 50), key_box, 2, border_radius=8)

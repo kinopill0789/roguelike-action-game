@@ -6,7 +6,6 @@ _ASSETS = AssetManager()
 
 
 class ChestUI:
-  """マイクラのチェスト風UI（左：装備＆バックパック、右：宝箱4x5）"""
 
   def __init__(self):
     self.active = False
@@ -15,10 +14,6 @@ class ChestUI:
     self.font_item = pygame.font.SysFont("meiryo", 15)
     self.font_btn = pygame.font.SysFont("meiryo", 24, bold=True)
 
-    # カーソル: (section, row, col)
-    # section 0 = 装備枠 (1x3)
-    # section 1 = バックパック (3x3)
-    # section 2 = 宝箱 (4x5)
     self.cursor_sec = 2
     self.cursor_r = 0
     self.cursor_c = 0

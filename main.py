@@ -23,20 +23,17 @@ _SOUND = SoundManager()
 _ASSETS = AssetManager()
 
 MAX_FLOOR = 3
-# フロアごとの床・壁カラー（1F / 2F / 3F）
 FLOOR_THEMES = {
-    1: {"floor": (212, 240, 200), "wall": (140, 140, 150)},  # 1F: 浅い草原・石壁
-    2: {"floor": (195, 210, 228), "wall": (95, 110, 130)},   # 2F: 青灰色の地下石窟
-    3: {"floor": (215, 185, 185), "wall": (95, 65, 75)},     # 3F: 赤黒〜暗紫の深奥
+    1: {"floor": (212, 240, 200), "wall": (140, 140, 150)},
+    2: {"floor": (195, 210, 228), "wall": (95, 110, 130)},
+    3: {"floor": (215, 185, 185), "wall": (95, 65, 75)},
 }
 
-# 手触り設定（うっとおしかったら False にすれば即OFF）
 ENABLE_HITSTOP = True
 HITSTOP_DURATION = 0.04
 
 
 class DamageText:
-  """頭上に浮かんで消えるダメージ数値"""
 
   def __init__(self, x: float, y: float, text: str, color=(255, 255, 255)):
     self.pos = pygame.Vector2(x, y)
@@ -58,7 +55,6 @@ class DamageText:
 
 
 class Particle:
-  """ボス撃破時に弾ける光る粒子"""
 
   def __init__(self, x: float, y: float, color=(255, 230, 120)):
     self.pos = pygame.Vector2(x, y)
@@ -86,7 +82,6 @@ class Particle:
 
 
 def resolve_obstacles(entity, obstacles: list[dict]):
-  """プレイヤーや敵が障害物にめり込まないよう押し戻す"""
   for ob in obstacles:
     orect = ob["rect"]
     if not entity.rect.colliderect(orect):
@@ -110,7 +105,6 @@ def resolve_obstacles(entity, obstacles: list[dict]):
 
 
 def get_room_solid_obstacles(room) -> list[dict]:
-  """障害物（壁・柱）に加えて、宝箱の当たり判定もまとめたリストを返す"""
   obs = list(getattr(room, "obstacles", []))
   if room.room_type == "treasure":
     chest_rect = pygame.Rect(0, 0, 48, 48)
@@ -120,7 +114,6 @@ def get_room_solid_obstacles(room) -> list[dict]:
 
 
 def spawn_room_enemies(room, enemies_data: list[dict], difficulty: str = "normal", current_floor: int = 1):
-  """部屋タイプに応じて敵をスポーンさせる（1回だけ）"""
   if room.spawned:
     return
   room.spawned = True
@@ -178,7 +171,6 @@ def spawn_room_enemies(room, enemies_data: list[dict], difficulty: str = "normal
 
 
 def apply_skill(player: Player, skill: dict):
-  """選ばれたスキル（簡易効果反映）"""
   sid = skill.get("id", "")
   power = int(skill.get("power", 0))
   if sid == "hp_up":
@@ -192,7 +184,6 @@ def apply_skill(player: Player, skill: dict):
 
 
 def open_or_interact_room(room, player: Player, chest_ui: ChestUI, weapon_list: list, skills_data: list[dict], encyclopedia: Encyclopedia, acquired_skills: list[str]) -> str:
-  """E/Fキーで調べる（宝箱・回復の泉・階段・ボス遺物・隠し部屋）"""
   center_rect = pygame.Rect(0, 0, 120, 120)
   center_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
   if not player.rect.colliderect(center_rect):
@@ -310,7 +301,6 @@ def main():
   acquired_skills: list[str] = []
   enc_before: dict[str, set[str]] = {}
 
-  # 初期はアクティブスキル未所持（レベルアップ等で取得すると追加される）
   active_skills: list[dict] = []
   active_skill_idx = 0
   skill_cooldowns: dict[str, float] = {}
@@ -429,7 +419,6 @@ def main():
   while True:
     dt = clock.tick(FPS) / 1000.0
 
-    # --- タイトル画面 ---
     if game_state == "title":
       for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -442,7 +431,6 @@ def main():
       pygame.display.flip()
       continue
 
-    # --- リザルト画面 ---
     if game_state == "result":
       for event in pygame.event.get():
         if event.type == pygame.QUIT:
@@ -455,7 +443,6 @@ def main():
       pygame.display.flip()
       continue
 
-    # --- エンディング画面 ---
     if game_state == "ending":
       ending_fade = min(255.0, ending_fade + dt * 200.0)
       for event in pygame.event.get():
@@ -496,7 +483,6 @@ def main():
       pygame.display.flip()
       continue
 
-    # --- ゲームオーバー演出 ---
     if game_state == "gameover_wait":
       gameover_fade = min(255.0, gameover_fade + dt * 260.0)
       for event in pygame.event.get():
@@ -537,7 +523,6 @@ def main():
       pygame.display.flip()
       continue
 
-    # --- ゲーム本編 ---
     if player_hit_inv > 0:
       player_hit_inv -= dt
     if player.hp < last_hp:
@@ -638,7 +623,6 @@ def main():
                                    f"{dmg}!", (200, 90, 255))
                     )
             else:
-              # aoe_spin など周囲攻撃のデフォルト
               for e in current_room.enemies:
                 if e.is_alive and e.pos.distance_to(player.pos) <= 170:
                   e.take_damage(dmg)
@@ -817,7 +801,6 @@ def main():
       else:
         player.pit_fall_timer = 0.0
 
-      # 斬撃ヒット＆ノックバック
       new_slashes = []
       for s in slashes:
         hit_enemies = getattr(s, "hit_enemies", None)
@@ -844,7 +827,6 @@ def main():
           new_slashes.append(s)
       slashes = new_slashes
 
-      # 弾ヒット＆ノックバック
       new_proj = []
       for p in projectiles:
         hit = False
@@ -869,7 +851,6 @@ def main():
 
       solid_obs = get_room_solid_obstacles(current_room)
 
-      # 敵の更新・奈落即死・経験値処理
       alive_enemies = []
       for e in current_room.enemies:
         if e.is_alive:
@@ -938,7 +919,6 @@ def main():
             exp_to_next = int(exp_to_next * 1.3)
             levelup_popup.open()
 
-      # 敵同士が重ならないよう押し離す
       for i in range(len(alive_enemies)):
         for j in range(i + 1, len(alive_enemies)):
           e1, e2 = alive_enemies[i], alive_enemies[j]
@@ -989,7 +969,6 @@ def main():
         player.clamp_to_room()
         resolve_obstacles(player, solid_obs)
 
-      # --- 部屋・フロア描画 ---
       theme = FLOOR_THEMES.get(current_floor, FLOOR_THEMES[1])
       screen.fill(theme["wall"])
       current_room.draw(screen, floor_num=current_floor)
@@ -1004,7 +983,6 @@ def main():
           tint.fill((160, 30, 40, 105))
         screen.blit(tint, (0, 0))
 
-      # --- 宝箱・回復の泉・階段・遺物・隠し部屋報酬の描画 ---
       obj_rect = pygame.Rect(0, 0, 48, 48)
       obj_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
       if current_room.room_type == "secret":
@@ -1085,7 +1063,6 @@ def main():
         for t in damage_texts:
           t.draw(screen, font)
 
-    # --- HUD表示 ---
     pygame.draw.circle(screen, (220, 235, 245), (42, 42), 30)
     pygame.draw.circle(screen, (40, 50, 60), (42, 42), 30, 3)
     lv_txt = font.render(f"{player.level}", True, (20, 20, 20))
@@ -1199,7 +1176,6 @@ def main():
                        msg_bg, 2, border_radius=8)
       screen.blit(msg_surf, msg_surf.get_rect(center=msg_bg.center))
 
-    # --- ポーションHUD（HPバーの右隣） ---
     pot_count = inv_ui.count_potions()
     pot_box = pygame.Rect(hp_bg.right + 18, hp_bg.y - 4, 42, 42)
     pygame.draw.rect(screen, (240, 248, 255), pot_box, border_radius=8)

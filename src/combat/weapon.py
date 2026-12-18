@@ -19,12 +19,10 @@ class Weapon:
 
   @property
   def is_ranged(self) -> bool:
-    """射程が200以上なら遠距離武器（杖・弓など）として扱う"""
     return self.range >= 200
 
 
 class SlashEffect:
-  """近接攻撃の見た目と当たり判定"""
 
   def __init__(self, rect: pygame.Rect, damage: int, duration: float = 0.12):
     self.rect = rect
@@ -42,7 +40,6 @@ class SlashEffect:
 
 
 class Projectile:
-  """遠距離攻撃（魔法弾・矢）"""
 
   def __init__(self, pos: pygame.Vector2, direction: pygame.Vector2, damage: int, max_range: int, speed: float = 520.0):
     self.pos = pygame.Vector2(pos)
@@ -70,7 +67,6 @@ class Projectile:
 
 
 def load_weapons(json_path: str = "data/weapons.json") -> dict[str, Weapon]:
-  """JSONから全武器データを読み込む（無ければ最小限のデフォルトを返す）"""
   if not os.path.exists(json_path):
     fallback = [
         {"id": "dagger", "name": "短剣", "damage": 12, "cooldown": 0.3, "range": 64,

@@ -3,7 +3,6 @@ from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
 class ResultUI:
-  """ゲームクリア／ゲームオーバー共通リザルト画面"""
 
   def __init__(self):
     self.active = False
@@ -34,7 +33,6 @@ class ResultUI:
     self.new_records = new_records[:]
 
   def handle_event(self, event: pygame.event.Event) -> bool:
-    """タイトルに戻るなら True を返す"""
     if not self.active:
       return False
     if event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
@@ -50,25 +48,21 @@ class ResultUI:
     if not self.active:
       return
 
-    # 背景（ベージュ）＋外枠
     surface.fill((255, 255, 255))
     panel = pygame.Rect(60, 45, SCREEN_WIDTH - 120, SCREEN_HEIGHT - 90)
     pygame.draw.rect(surface, (232, 224, 188), panel)
     pygame.draw.rect(surface, (30, 30, 30), panel, 3)
 
-    # 左上：「〇〇の冒険譚」
     title_txt = self.font_title.render(
         f"{self.player_name}の冒険譚", True, (20, 20, 20))
     surface.blit(title_txt, (115, 95))
     pygame.draw.line(surface, (185, 180, 155), (115, 165), (415, 165), 6)
 
-    # 右上：1F - 2F - 3F（王冠付き）進捗アイコン
     floor_y = 128
     cx_list = [750, 880, 1010]
     active_col = (245, 195, 50) if self.is_clear else (65, 170, 225)
     inactive_col = (180, 190, 200)
 
-    # 接続線（棒）を区間ごとに色分け
     line1_col = active_col if (
         self.is_clear or self.reached_floor >= 2) else inactive_col
     line2_col = active_col if (
@@ -87,7 +81,6 @@ class ResultUI:
       ft = self.font_icon.render(label, True, (255, 255, 255))
       surface.blit(ft, ft.get_rect(center=(cx, floor_y)))
       if i == 3:
-        # 王冠の簡易描画（クリア時は王冠も少し金色っぽく）
         crown_col = (245, 195, 50) if self.is_clear else (20, 20, 20)
         crown = [(cx - 22, floor_y - 32), (cx - 18, floor_y - 52), (cx - 8, floor_y - 40),
                  (cx, floor_y - 55), (cx + 8, floor_y - 40),
@@ -96,12 +89,10 @@ class ResultUI:
         if self.is_clear:
           pygame.draw.polygon(surface, (30, 40, 50), crown, 2)
 
-    # 突破メッセージ
     status_str = "全階層を突破した！" if self.is_clear else f"第{self.reached_floor}層まで突破した"
     st_txt = self.font_h2.render(status_str, True, (20, 20, 20))
     surface.blit(st_txt, (720, 195))
 
-    # 左下：「記録したデータ」タブ ＋ パネル
     tab_rect = pygame.Rect(115, 205, 260, 54)
     pygame.draw.rect(surface, (248, 245, 225), tab_rect)
     pygame.draw.rect(surface, (30, 30, 30), tab_rect, 2)
@@ -122,7 +113,6 @@ class ResultUI:
       surface.blit(self.font_text.render("新しい図鑑記録はありません", True, (110, 110, 110)),
                    (left_box.x + 24, ry))
 
-    # 右下：Lv ＋ 獲得したスキル
     right_box = pygame.Rect(655, 257, 460, 330)
     pygame.draw.rect(surface, (248, 245, 225), right_box)
     pygame.draw.rect(surface, (30, 30, 30), right_box, 2)
@@ -142,7 +132,6 @@ class ResultUI:
       surface.blit(self.font_text.render(
           "・なし", True, (110, 110, 110)), (right_box.x + 24, sy))
 
-    # タイトルへ戻るボタン
     pygame.draw.rect(surface, (255, 255, 255),
                      self.btn_title, border_radius=8)
     pygame.draw.rect(surface, (30, 30, 30),

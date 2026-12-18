@@ -3,7 +3,6 @@ import os
 
 
 class Encyclopedia:
-  """New Gameしても引き継がれる図鑑データの読み書き"""
 
   CATEGORIES = ("weapons", "armors", "skills", "items", "monsters")
 
@@ -30,7 +29,6 @@ class Encyclopedia:
       json.dump(out, f, ensure_ascii=False, indent=2)
 
   def unlock(self, category: str, item_id: str) -> bool:
-    """新しく登録できたら True を返す"""
     if category not in self.data or not item_id:
       return False
     if item_id in self.data[category]:
