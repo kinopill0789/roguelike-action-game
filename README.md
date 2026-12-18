@@ -51,6 +51,7 @@ Python と pygame-ce を用いて制作した、2D見下ろし型のローグラ
 - openpyxl（`convert.py` での `.xlsx` 読み込みに使用）
 
 ## セットアップ & 起動方法
+Windows環境で手軽に試したい場合は、Releases の RoguelikeAction.zip をダウンロードして解凍し、RoguelikeAction.exe を起動してください。  （初回起動時にWindowsの警告が出た場合は「詳細情報」→「実行」で起動できます）
 ```bash
 pip install -r requirements.txt
 python main.py
