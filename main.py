@@ -8,7 +8,7 @@ from src.settings import (
 from src.world.floor_generator import FloorGenerator
 from src.world.room import SecretRoom
 from src.entities.player import Player
-from src.entities.enemy import Enemy, load_enemies_data
+from src.entities.enemy import load_enemies_data
 from src.combat.weapon import load_weapons, SlashEffect, Projectile
 from src.ui.levelup_popup import LevelUpPopup, load_skills_data
 from src.ui.inventory_map import InventoryMapUI
@@ -18,6 +18,28 @@ from src.ui.chest_ui import ChestUI
 from src.ui.title_ui import TitleUI
 from src.ui.result_ui import ResultUI
 from src.systems.sound_manager import SoundManager
+from src.ui.effects import DamageText, Particle
+from src.ui.hud import draw_hud
+from src.systems.encyclopedia_diff import diff_encyclopedia, snapshot_encyclopedia
+from src.systems.room_combat import (
+    apply_skill,
+    get_room_solid_obstacles,
+    open_or_interact_room,
+    resolve_obstacles,
+    spawn_room_enemies,
+)
+from src.ui.room_overlay import (
+    draw_ending_screen,
+    draw_gameover_wait_screen,
+    draw_room_center_object,
+)
+from src.systems.combat_step import (
+    activate_active_skill,
+    handle_player_pit_collision,
+    update_enemies_and_drops,
+    update_projectiles,
+    update_slashes,
+)
 
 _SOUND = SoundManager()
 _ASSETS = AssetManager()
@@ -31,238 +53,6 @@ FLOOR_THEMES = {
 
 ENABLE_HITSTOP = True
 HITSTOP_DURATION = 0.04
-
-
-class DamageText:
-
-  def __init__(self, x: float, y: float, text: str, color=(255, 255, 255)):
-    self.pos = pygame.Vector2(x, y)
-    self.text = text
-    self.color = color
-    self.timer = 0.55
-    self.max_timer = 0.55
-
-  def update(self, dt: float) -> bool:
-    self.pos.y -= 38 * dt
-    self.timer -= dt
-    return self.timer > 0
-
-  def draw(self, surface: pygame.Surface, font: pygame.font.Font):
-    alpha = max(0, min(255, int(255 * (self.timer / self.max_timer))))
-    surf = font.render(self.text, True, self.color)
-    surf.set_alpha(alpha)
-    surface.blit(surf, surf.get_rect(center=(int(self.pos.x), int(self.pos.y))))
-
-
-class Particle:
-
-  def __init__(self, x: float, y: float, color=(255, 230, 120)):
-    self.pos = pygame.Vector2(x, y)
-    angle = random.uniform(0, 6.283185)
-    speed = random.uniform(90, 290)
-    self.vel = pygame.Vector2(speed, 0).rotate_rad(angle)
-    self.color = color
-    self.size = random.randint(3, 7)
-    self.timer = random.uniform(0.45, 0.85)
-    self.max_timer = self.timer
-
-  def update(self, dt: float) -> bool:
-    self.pos += self.vel * dt
-    self.vel *= max(0.0, 1.0 - dt * 3.2)
-    self.timer -= dt
-    return self.timer > 0
-
-  def draw(self, surface: pygame.Surface):
-    ratio = max(0.0, self.timer / self.max_timer)
-    r = max(1, int(self.size * ratio))
-    alpha = int(255 * ratio)
-    s = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
-    pygame.draw.circle(s, (*self.color, alpha), (r, r), r)
-    surface.blit(s, (int(self.pos.x - r), int(self.pos.y - r)))
-
-
-def resolve_obstacles(entity, obstacles: list[dict]):
-  for ob in obstacles:
-    orect = ob["rect"]
-    if not entity.rect.colliderect(orect):
-      continue
-    overlap_left = entity.rect.right - orect.left
-    overlap_right = orect.right - entity.rect.left
-    overlap_top = entity.rect.bottom - orect.top
-    overlap_bottom = orect.bottom - entity.rect.top
-    min_overlap = min(overlap_left, overlap_right, overlap_top, overlap_bottom)
-
-    if min_overlap == overlap_left:
-      entity.rect.right = orect.left
-    elif min_overlap == overlap_right:
-      entity.rect.left = orect.right
-    elif min_overlap == overlap_top:
-      entity.rect.bottom = orect.top
-    else:
-      entity.rect.top = orect.bottom
-
-    entity.pos.update(entity.rect.centerx, entity.rect.centery)
-
-
-def get_room_solid_obstacles(room) -> list[dict]:
-  obs = list(getattr(room, "obstacles", []))
-  if room.room_type == "treasure":
-    chest_rect = pygame.Rect(0, 0, 48, 48)
-    chest_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-    obs.append({"rect": chest_rect, "type": "chest"})
-  return obs
-
-
-def spawn_room_enemies(room, enemies_data: list[dict], difficulty: str = "normal", current_floor: int = 1):
-  if room.spawned:
-    return
-  room.spawned = True
-  if room.room_type in ("monster", "treasure"):
-    candidates = [e for e in enemies_data if e.get(
-        "rank") in ("weak", "strong") and e.get("floor", 1) <= current_floor]
-    if not candidates:
-      candidates = [e for e in enemies_data if e.get(
-          "rank") in ("weak", "strong")]
-    if not candidates:
-      return
-    count = random.randint(
-        2, 4) if room.room_type == "monster" else random.randint(1, 3)
-
-    door_safe_zones = [
-        room.get_door_rect(d).inflate(180, 180) for d in room.neighbors
-    ]
-
-    for _ in range(count):
-      data = random.choice(candidates)
-      size = 64 if data.get("rank") == "boss" else 38
-      x, y = SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2
-      for _ in range(50):
-        tx = random.randint(WALL_THICKNESS + 100,
-                            SCREEN_WIDTH - WALL_THICKNESS - 100)
-        ty = random.randint(WALL_THICKNESS + 100,
-                            SCREEN_HEIGHT - WALL_THICKNESS - 100)
-        test_rect = pygame.Rect(0, 0, size, size)
-        test_rect.center = (tx, ty)
-
-        hit_obstacle = any(
-            test_rect.colliderect(ob["rect"])
-            for ob in getattr(room, "obstacles", [])
-        )
-        hit_pit = any(
-            test_rect.colliderect(pit["rect"])
-            for pit in getattr(room, "pits", [])
-        )
-        hit_door_zone = any(
-            test_rect.colliderect(zone) for zone in door_safe_zones
-        )
-
-        if not hit_obstacle and not hit_pit and not hit_door_zone:
-          x, y = tx, ty
-          break
-      room.enemies.append(Enemy(x, y, data, difficulty=difficulty))
-  elif room.room_type == "boss":
-    bosses = [e for e in enemies_data if e.get(
-        "rank") == "boss" and e.get("floor", 1) == current_floor]
-    if not bosses:
-      bosses = [e for e in enemies_data if e.get("rank") == "boss"]
-    if bosses:
-      room.enemies.append(
-          Enemy(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 80, bosses[0], difficulty=difficulty))
-
-
-def apply_skill(player: Player, skill: dict):
-  sid = skill.get("id", "")
-  power = int(skill.get("power", 0))
-  if sid == "hp_up":
-    player.max_hp += power
-    player.hp = min(player.max_hp, player.hp + power)
-  elif sid == "atk_up":
-    player.base_atk += power
-  else:
-    player.base_atk += 2
-    player.hp = min(player.max_hp, player.hp + 10)
-
-
-def open_or_interact_room(room, player: Player, chest_ui: ChestUI, weapon_list: list, skills_data: list[dict], encyclopedia: Encyclopedia, acquired_skills: list[str]) -> str:
-  center_rect = pygame.Rect(0, 0, 120, 120)
-  center_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-  if not player.rect.colliderect(center_rect):
-    return ""
-
-  if room.room_type == "secret":
-    if not getattr(room, "reward_claimed", False):
-      room.reward_claimed = True
-      kind = getattr(room, "secret_kind", "bonus_loot")
-      if kind == "legend_skill":
-        legend = next((s for s in skills_data if s.get("rarity") ==
-                      "legend"), skills_data[0] if skills_data else None)
-        if legend:
-          apply_skill(player, legend)
-          acquired_skills.append(legend.get("name", legend.get("id", "伝説スキル")))
-          encyclopedia.unlock("skills", legend.get("id", ""))
-          return f"隠し報酬：伝説スキル「{legend.get('name', 'スキル')}」を習得！"
-        return "隠し報酬：力がみなぎった！（攻撃力+5）"
-      elif kind == "rare_item":
-        encyclopedia.unlock("items", "secret_relic")
-        player.base_atk += 5
-        player.max_hp += 20
-        player.hp = player.max_hp
-        return "隠し報酬：激レア遺物を発見！図鑑に登録された！"
-      else:
-        player.hp = player.max_hp
-        return "隠し報酬：少しレアな秘薬でHPが全回復した！"
-    else:
-      return "__EXIT_SECRET__"
-
-  if room.room_type == "boss" and getattr(room, "stairs_open", False):
-    return "__NEXT_FLOOR__"
-
-  if room.room_type == "boss" and getattr(room, "boss_drop_active", False):
-    setattr(room, "boss_drop_active", False)
-    return "__ENDING__"
-
-  if room.room_type == "treasure":
-    if room.enemies:
-      return "敵をすべて倒さないと開かない！"
-    if not hasattr(room, "chest_grid"):
-      grid: list[list[dict | None]] = [
-          [None for _ in range(5)] for _ in range(4)]
-      for _ in range(random.randint(2, 4)):
-        r, c = random.randint(0, 3), random.randint(0, 4)
-        if random.random() < 0.6 and weapon_list:
-          w = random.choice(weapon_list)
-          grid[r][c] = {"name": w.name, "type": "weapon", "obj": w}
-        else:
-          grid[r][c] = {"name": "回復薬", "type": "item", "id": "potion"}
-      room.chest_grid = grid
-      room.opened = True
-    chest_ui.open(room)
-    return ""
-
-  if room.room_type == "heal" and not getattr(room, "healed", False):
-    room.healed = True
-    player.hp = player.max_hp
-    return "回復の泉で HP が全回復した！"
-  return ""
-
-
-def snapshot_encyclopedia(encyclopedia: Encyclopedia) -> dict[str, set[str]]:
-  return {k: set(v) for k, v in encyclopedia.data.items()}
-
-
-def diff_encyclopedia(before: dict[str, set[str]], encyclopedia: Encyclopedia) -> list[str]:
-  labels = {
-      "weapons": "武器",
-      "armors": "防具",
-      "skills": "スキル",
-      "items": "アイテム",
-      "monsters": "モンスター",
-  }
-  added = []
-  for cat, items in encyclopedia.data.items():
-    for item_id in sorted(items - before.get(cat, set())):
-      added.append(f"[{labels.get(cat, cat)}] {item_id}")
-  return added
 
 
 def main():
@@ -456,30 +246,14 @@ def main():
             if btn_ending_next.collidepoint(event.pos):
               finish_game(is_clear=True)
 
-      screen.fill((20, 24, 38))
-      fade_surf = pygame.Surface(
-          (SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-      fade_surf.fill((255, 245, 210, int(ending_fade * 0.2)))
-      screen.blit(fade_surf, (0, 0))
-
-      if ending_fade >= 100:
-        clr_txt = font_big.render(
-            "DUNGEON CLEARED", True, (255, 220, 90))
-        screen.blit(clr_txt, clr_txt.get_rect(
-            center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 50)))
-        sub_txt = font.render(
-            f"{player_name}は深奥の主を討ち果たした", True, (240, 240, 240))
-        screen.blit(sub_txt, sub_txt.get_rect(
-            center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 5)))
-
-      if ending_fade >= 180:
-        pygame.draw.rect(screen, (255, 255, 255),
-                         btn_ending_next, border_radius=10)
-        pygame.draw.rect(screen, (180, 160, 100),
-                         btn_ending_next, 2, border_radius=10)
-        bt = font.render("冒険譚を見る", True, (20, 20, 20))
-        screen.blit(bt, bt.get_rect(center=btn_ending_next.center))
-
+      draw_ending_screen(
+          screen=screen,
+          player_name=player_name,
+          ending_fade=ending_fade,
+          btn_ending_next=btn_ending_next,
+          font=font,
+          font_big=font_big,
+      )
       pygame.display.flip()
       continue
 
@@ -496,30 +270,16 @@ def main():
             if btn_view_result.collidepoint(event.pos):
               finish_game(is_clear=False)
 
-      screen.fill(COLOR_BG)
-      current_room.draw(screen, floor_num=current_floor)
-      for e in current_room.enemies:
-        e.draw(screen)
-      player.draw(screen)
-
-      fade_surf = pygame.Surface(
-          (SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-      fade_surf.fill((0, 0, 0, int(gameover_fade)))
-      screen.blit(fade_surf, (0, 0))
-
-      if gameover_fade >= 140:
-        dead_txt = font_big.render("力尽きた...", True, (235, 80, 80))
-        screen.blit(dead_txt, dead_txt.get_rect(
-            center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 40)))
-
-      if gameover_fade >= 200:
-        pygame.draw.rect(screen, (255, 255, 255),
-                         btn_view_result, border_radius=10)
-        pygame.draw.rect(screen, (180, 180, 180),
-                         btn_view_result, 2, border_radius=10)
-        bt = font.render("結果を見る", True, (20, 20, 20))
-        screen.blit(bt, bt.get_rect(center=btn_view_result.center))
-
+      draw_gameover_wait_screen(
+          screen=screen,
+          current_room=current_room,
+          player=player,
+          current_floor=current_floor,
+          gameover_fade=gameover_fade,
+          btn_view_result=btn_view_result,
+          font=font,
+          font_big=font_big,
+      )
       pygame.display.flip()
       continue
 
@@ -606,32 +366,15 @@ def main():
           sid = cur_sk.get("id", "")
           if skill_cooldowns.get(sid, 0.0) <= 0:
             cd_val = float(cur_sk.get("cooldown", 3.0))
-            dmg = int(cur_sk.get("power", 20))
-            eff = cur_sk.get("effect_id", "")
             skill_cooldowns[sid] = cd_val
-
-            if eff == "shoot_fireball":
-              projectiles.append(Projectile(
-                  player.pos, player.facing, dmg, 420))
-            elif eff == "aoe_meteor":
-              for e in current_room.enemies:
-                if e.is_alive and e.pos.distance_to(player.pos) <= 280:
-                  e.take_damage(dmg)
-                  if show_damage_numbers:
-                    damage_texts.append(
-                        DamageText(e.pos.x, e.rect.top - 6,
-                                   f"{dmg}!", (200, 90, 255))
-                    )
-            else:
-              for e in current_room.enemies:
-                if e.is_alive and e.pos.distance_to(player.pos) <= 170:
-                  e.take_damage(dmg)
-                  if show_damage_numbers:
-                    damage_texts.append(
-                        DamageText(e.pos.x, e.rect.top - 6,
-                                   f"{dmg}!", (90, 200, 255))
-                    )
-            toast_msg = f"{cur_sk.get('name', 'スキル')} 発動！"
+            toast_msg = activate_active_skill(
+                cur_sk,
+                player,
+                current_room.enemies,
+                projectiles,
+                damage_texts,
+                show_damage_numbers,
+            )
             toast_timer = 1.2
           else:
             toast_msg = f"準備中...（あと {skill_cooldowns[sid]:.1f}秒）"
@@ -753,186 +496,77 @@ def main():
           pygame.K_UP, pygame.K_LEFT, pygame.K_DOWN, pygame.K_RIGHT
       ))
 
-      hit_pit = None
-      for pit in getattr(current_room, "pits", []):
-        if player.rect.colliderect(pit["rect"]):
-          hit_pit = pit
-          orect = pit["rect"]
-          overlap_left = player.rect.right - orect.left
-          overlap_right = orect.right - player.rect.left
-          overlap_top = player.rect.bottom - orect.top
-          overlap_bottom = orect.bottom - player.rect.top
-          min_overlap = min(overlap_left, overlap_right,
-                            overlap_top, overlap_bottom)
-          if min_overlap == overlap_left:
-            player.rect.right = orect.left
-          elif min_overlap == overlap_right:
-            player.rect.left = orect.right
-          elif min_overlap == overlap_top:
-            player.rect.bottom = orect.top
-          else:
-            player.rect.top = orect.bottom
-          player.pos.update(player.rect.centerx, player.rect.centery)
-          break
+      next_room_after_pit, player_hit_inv, pit_toast, pit_timer = handle_player_pit_collision(
+          current_room,
+          player,
+          moving,
+          dt,
+          player_hit_inv,
+          slashes,
+          projectiles,
+      )
+      if pit_toast:
+        toast_msg = pit_toast
+        toast_timer = pit_timer
+        if next_room_after_pit is not current_room:
+          current_room = next_room_after_pit
+          continue
 
-      if hit_pit is not None and moving:
-        player.pit_fall_timer = getattr(player, "pit_fall_timer", 0.0) + dt
-        if player.pit_fall_timer >= 0.35:
-          player.pit_fall_timer = 0.0
-          if hit_pit.get("is_secret") and not hit_pit.get("used"):
-            hit_pit["used"] = True
-            secret_room = SecretRoom(current_room, hit_pit["secret_kind"])
-            current_room = secret_room
-            player.pos.update(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 120)
-            player.rect.center = (int(player.pos.x), int(player.pos.y))
-            slashes.clear()
-            projectiles.clear()
-            toast_msg = "隠し部屋を発見した！（中央で E キー）"
-            toast_timer = 3.0
-            continue
-          else:
-            dmg = max(1, int(player.max_hp * 0.10))
-            player.hp = max(0, player.hp - dmg)
-            player.pos = player.entry_pos.copy()
-            player.rect.center = (int(player.pos.x), int(player.pos.y))
-            player_hit_inv = 0.8
-            toast_msg = f"奈落に落ちた！ -{dmg} ダメージ"
-            toast_timer = 2.0
-      else:
-        player.pit_fall_timer = 0.0
-
-      new_slashes = []
-      for s in slashes:
-        hit_enemies = getattr(s, "hit_enemies", None)
-        if hit_enemies is None:
-          hit_enemies = set()
-          setattr(s, "hit_enemies", hit_enemies)
-        for e in current_room.enemies:
-          if e.is_alive and id(e) not in hit_enemies and s.rect.colliderect(e.rect):
-            hit_enemies.add(id(e))
-            e.take_damage(s.damage)
-            _SOUND.play_se("hit")
-            is_fin = getattr(s, "is_finisher", False)
-            if show_damage_numbers:
-              t_col = (255, 195, 45) if is_fin else (255, 235, 120)
-              t_str = f"{s.damage}!" if is_fin else f"{s.damage}"
-              damage_texts.append(
-                  DamageText(e.pos.x, e.rect.top - 6, t_str, t_col)
-              )
-            if ENABLE_HITSTOP:
-              hitstop_timer = HITSTOP_DURATION
-            if hasattr(e, "apply_knockback"):
-              e.apply_knockback(e.pos - player.pos, force=280.0)
-        if s.update(dt_sim):
-          new_slashes.append(s)
-      slashes = new_slashes
-
-      new_proj = []
-      for p in projectiles:
-        hit = False
-        for ob in current_room.obstacles:
-          if p.rect.colliderect(ob["rect"]):
-            hit = True
-            break
-        if not hit:
-          for e in current_room.enemies:
-            if e.is_alive and p.rect.colliderect(e.rect):
-              e.take_damage(p.damage)
-              _SOUND.play_se("hit")
-              if ENABLE_HITSTOP:
-                hitstop_timer = HITSTOP_DURATION
-              if hasattr(e, "apply_knockback"):
-                e.apply_knockback(e.pos - player.pos, force=220.0)
-              hit = True
-              break
-        if not hit and p.update(dt_sim):
-          new_proj.append(p)
-      projectiles = new_proj
+      slashes, s_stop = update_slashes(
+          slashes,
+          current_room.enemies,
+          player.pos,
+          dt_sim,
+          _SOUND,
+          damage_texts,
+          show_damage_numbers,
+          ENABLE_HITSTOP,
+          HITSTOP_DURATION,
+      )
+      projectiles, p_stop = update_projectiles(
+          projectiles,
+          current_room,
+          player.pos,
+          dt_sim,
+          _SOUND,
+          damage_texts,
+          show_damage_numbers,
+          ENABLE_HITSTOP,
+          HITSTOP_DURATION,
+      )
+      if s_stop or p_stop:
+        hitstop_timer = max(hitstop_timer, s_stop, p_stop)
 
       solid_obs = get_room_solid_obstacles(current_room)
 
-      alive_enemies = []
-      for e in current_room.enemies:
-        if e.is_alive:
-          e.update(dt_sim, player.pos, getattr(current_room, "pits", []))
-          resolve_obstacles(e, solid_obs)
+      (
+          exp_to_next,
+          player_hit_inv,
+          boss_defeat_add,
+          e_stop,
+          e_toast,
+          e_timer,
+      ) = update_enemies_and_drops(
+          current_room,
+          player,
+          solid_obs,
+          dt,
+          dt_sim,
+          _SOUND,
+          encyclopedia,
+          particles,
+          exp_to_next,
+          player_hit_inv,
+          levelup_popup,
+      )
+      if boss_defeat_add:
+        boss_defeat_timer = boss_defeat_add
+      if e_stop:
+        hitstop_timer = max(hitstop_timer, e_stop)
+      if e_toast:
+        toast_msg = e_toast
+        toast_timer = e_timer
 
-          e_on_pit = any(e.rect.colliderect(pit["rect"])
-                         for pit in getattr(current_room, "pits", []))
-          if e_on_pit:
-            if getattr(e, "knockback_vel", pygame.Vector2(0, 0)).length_squared() > 20.0:
-              e.hp = 0
-              toast_msg = f"{e.name} を奈落に突き落とした！"
-              toast_timer = 1.8
-            else:
-              e.pit_fall_timer = getattr(e, "pit_fall_timer", 0.0) + dt
-              if e.pit_fall_timer >= 0.45:
-                e.hp = 0
-                toast_msg = f"{e.name} は奈落に落ちた！"
-                toast_timer = 1.8
-          else:
-            e.pit_fall_timer = 0.0
-
-          if e.is_alive:
-            atk_rect = getattr(e, "attack_rect", None)
-            if (
-                atk_rect is not None
-                and not getattr(e, "attack_has_hit", False)
-                and atk_rect.colliderect(player.rect)
-                and player.dodge_active_timer <= 0
-            ):
-              e.attack_has_hit = True
-              if player_hit_inv <= 0:
-                dmg = e.atk // 2 if player.is_guarding else e.atk
-                player.hp = max(0, player.hp - max(1, dmg))
-                _SOUND.play_se("damage")
-                player_hit_inv = 0.6
-
-            if e.rect.colliderect(player.rect) and player.dodge_active_timer <= 0:
-              diff = player.pos - e.pos
-              if diff.length_squared() == 0:
-                diff = pygame.Vector2(1, 0)
-              push = diff.normalize() * 3.0
-              player.pos += push
-              e.pos -= push * 0.5
-              player.rect.center = (int(player.pos.x), int(player.pos.y))
-              e.rect.center = (int(e.pos.x), int(e.pos.y))
-
-            alive_enemies.append(e)
-            continue
-
-        if not e.is_alive:
-          edata = getattr(e, "data", {})
-          encyclopedia.unlock("monsters", edata.get(
-              "id", getattr(e, "name", "")))
-          player.exp += e.exp
-          if getattr(e, "rank", "") == "boss":
-            boss_defeat_timer = 0.65
-            hitstop_timer = 0.12
-            for _ in range(32):
-              col = random.choice(
-                  [(255, 230, 100), (255, 160, 80), (255, 255, 255)])
-              particles.append(Particle(e.pos.x, e.pos.y, col))
-          if player.exp >= exp_to_next:
-            player.exp -= exp_to_next
-            player.level += 1
-            exp_to_next = int(exp_to_next * 1.3)
-            levelup_popup.open()
-
-      for i in range(len(alive_enemies)):
-        for j in range(i + 1, len(alive_enemies)):
-          e1, e2 = alive_enemies[i], alive_enemies[j]
-          if e1.rect.colliderect(e2.rect):
-            diff = e1.pos - e2.pos
-            if diff.length_squared() == 0:
-              diff = pygame.Vector2(1, 0)
-            push = diff.normalize() * 2.0
-            e1.pos += push
-            e2.pos -= push
-            e1.rect.center = (int(e1.pos.x), int(e1.pos.y))
-            e2.rect.center = (int(e2.pos.x), int(e2.pos.y))
-
-      current_room.enemies = alive_enemies
       particles = [pt for pt in particles if pt.update(dt)]
       damage_texts = [t for t in damage_texts if t.update(dt)]
 
@@ -983,70 +617,12 @@ def main():
           tint.fill((160, 30, 40, 105))
         screen.blit(tint, (0, 0))
 
-      obj_rect = pygame.Rect(0, 0, 48, 48)
-      obj_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
-      if current_room.room_type == "secret":
-        if not getattr(current_room, "reward_claimed", False):
-          pygame.draw.circle(screen, (255, 220, 100), obj_rect.center, 26)
-          pygame.draw.circle(screen, (255, 255, 255), obj_rect.center, 26, 3)
-          sr_lbl = small_font.render("報酬", True, (60, 40, 10))
-          screen.blit(sr_lbl, sr_lbl.get_rect(center=obj_rect.center))
-        else:
-          pygame.draw.rect(screen, (140, 80, 220), obj_rect, border_radius=8)
-          pygame.draw.rect(screen, (255, 255, 255),
-                           obj_rect, 3, border_radius=8)
-          ex_lbl = small_font.render("戻る", True, (255, 255, 255))
-          screen.blit(ex_lbl, ex_lbl.get_rect(center=obj_rect.center))
-      elif current_room.room_type == "treasure":
-        locked = len(current_room.enemies) > 0
-        opened = getattr(current_room, "opened", False)
-        chest_tex = "tiles/chest_open.png" if opened else "tiles/chest_closed.png"
-        chest_img = _ASSETS.get_image(chest_tex, obj_rect.w, obj_rect.h)
-        if chest_img is not None:
-          screen.blit(chest_img, obj_rect.topleft)
-        else:
-          if locked:
-            col = (120, 100, 80)
-          elif opened:
-            col = (140, 110, 60)
-          else:
-            col = (235, 190, 50)
-          pygame.draw.rect(screen, col, obj_rect, border_radius=6)
-          pygame.draw.rect(screen, (60, 40, 10),
-                           obj_rect, 3, border_radius=6)
-      elif current_room.room_type == "heal":
-        heal_img = _ASSETS.get_image("tiles/heal.png", obj_rect.w, obj_rect.h)
-        if heal_img is not None:
-          screen.blit(heal_img, obj_rect.topleft)
-        else:
-          col = (120, 160, 180) if getattr(
-              current_room, "healed", False) else (80, 210, 255)
-          pygame.draw.circle(screen, col, obj_rect.center, 26)
-          pygame.draw.circle(screen, (255, 255, 255),
-                             obj_rect.center, 26, 3)
-      elif current_room.room_type == "boss" and getattr(current_room, "stairs_open", False):
-        stairs_img = _ASSETS.get_image(
-            "tiles/stairs.png", obj_rect.w, obj_rect.h)
-        if stairs_img is not None:
-          screen.blit(stairs_img, obj_rect.topleft)
-        else:
-          pygame.draw.rect(screen, (140, 80, 220),
-                           obj_rect, border_radius=8)
-          pygame.draw.rect(screen, (255, 255, 255),
-                           obj_rect, 3, border_radius=8)
-          st_lbl = small_font.render("階段", True, (255, 255, 255))
-          screen.blit(st_lbl, st_lbl.get_rect(center=obj_rect.center))
-      elif current_room.room_type == "boss" and getattr(current_room, "boss_drop_active", False):
-        crown_img = _ASSETS.get_image(
-            "items/boss_crown.png", obj_rect.w, obj_rect.h)
-        if crown_img is not None:
-          screen.blit(crown_img, obj_rect.topleft)
-        else:
-          pygame.draw.circle(screen, (255, 215, 60), obj_rect.center, 24)
-          pygame.draw.circle(screen, (255, 255, 255),
-                             obj_rect.center, 24, 3)
-          dr_lbl = small_font.render("遺物", True, (60, 40, 10))
-          screen.blit(dr_lbl, dr_lbl.get_rect(center=obj_rect.center))
+      draw_room_center_object(
+          screen=screen,
+          room=current_room,
+          assets=_ASSETS,
+          small_font=small_font,
+      )
 
       for e in current_room.enemies:
         e.draw(screen)
@@ -1063,146 +639,23 @@ def main():
         for t in damage_texts:
           t.draw(screen, font)
 
-    pygame.draw.circle(screen, (220, 235, 245), (42, 42), 30)
-    pygame.draw.circle(screen, (40, 50, 60), (42, 42), 30, 3)
-    lv_txt = font.render(f"{player.level}", True, (20, 20, 20))
-    screen.blit(lv_txt, lv_txt.get_rect(center=(42, 42)))
-
-    hp_ratio = max(0.0, player.hp / player.max_hp) if player.max_hp > 0 else 0.0
-    delay_ratio = max(
-        0.0, display_hp / player.max_hp) if player.max_hp > 0 else 0.0
-    hp_bg = pygame.Rect(82, 22, 220, 24)
-    pygame.draw.rect(screen, (70, 70, 70), hp_bg, border_radius=6)
-
-    if delay_ratio > hp_ratio:
-      pygame.draw.rect(screen, (255, 165, 120), (hp_bg.x, hp_bg.y, int(
-          hp_bg.w * delay_ratio), hp_bg.h), border_radius=6)
-
-    bar_col = (255, 255, 255) if hp_flash_timer > 0 else (240, 85, 85)
-    pygame.draw.rect(screen, bar_col, (hp_bg.x, hp_bg.y, int(
-        hp_bg.w * hp_ratio), hp_bg.h), border_radius=6)
-
-    pygame.draw.rect(screen, (30, 30, 30), hp_bg, 2, border_radius=6)
-    txt_col = (40, 40, 40) if hp_flash_timer > 0 else (255, 255, 255)
-    hp_txt = font.render(
-        f"{player.hp}/{player.max_hp}", True, txt_col)
-    screen.blit(hp_txt, hp_txt.get_rect(center=hp_bg.center))
-
-    exp_ratio = max(0.0, player.exp /
-                    exp_to_next) if exp_to_next > 0 else 0.0
-    exp_bg = pygame.Rect(82, 50, 170, 10)
-    pygame.draw.rect(screen, (70, 70, 70), exp_bg, border_radius=4)
-    pygame.draw.rect(screen, (250, 215, 50), (exp_bg.x, exp_bg.y, int(
-        exp_bg.w * exp_ratio), exp_bg.h), border_radius=4)
-
-    sub_slot = 1 - player.active_slot
-    sub_w_cur = player.weapon_slots[sub_slot]
-    main_w_cur = player.current_weapon
-
-    sub_center = (SCREEN_WIDTH - 42, 34)
-    pygame.draw.circle(screen, (210, 220, 230), sub_center, 26)
-    pygame.draw.circle(screen, (100, 120, 150), sub_center, 26, 2)
-    if sub_w_cur:
-      sw_tex = getattr(sub_w_cur, "texture_path",
-                       "") or f"weapons/{sub_w_cur.id}.png"
-      sw_img = _ASSETS.get_image(sw_tex, 32, 32)
-      if sw_img is not None:
-        screen.blit(sw_img, sw_img.get_rect(center=sub_center))
-      else:
-        sn = small_font.render(sub_w_cur.name[:2], True, (60, 70, 90))
-        screen.blit(sn, sn.get_rect(center=sub_center))
-
-    main_center = (SCREEN_WIDTH - 92, 48)
-    pygame.draw.circle(screen, (240, 248, 255), main_center, 32)
-    pygame.draw.circle(screen, (70, 150, 230), main_center, 32, 3)
-    if main_w_cur:
-      mw_tex = getattr(main_w_cur, "texture_path",
-                       "") or f"weapons/{main_w_cur.id}.png"
-      mw_img = _ASSETS.get_image(mw_tex, 42, 42)
-      if mw_img is not None:
-        screen.blit(mw_img, mw_img.get_rect(center=main_center))
-      else:
-        wn = font.render(main_w_cur.name[:2], True, (20, 40, 90))
-        screen.blit(wn, wn.get_rect(center=main_center))
-
-    q_rect = pygame.Rect(SCREEN_WIDTH - 48, 55, 28, 24)
-    pygame.draw.rect(screen, (25, 45, 70), q_rect, border_radius=4)
-    q_txt = q_font.render("Q", True, (255, 255, 255))
-    screen.blit(q_txt, q_txt.get_rect(center=q_rect.center))
-
-    skill_center = (SCREEN_WIDTH - 68, 128)
-    skill_r = 30
-    pygame.draw.circle(screen, (255, 255, 255), skill_center, skill_r)
-    pygame.draw.circle(screen, (130, 50, 120), skill_center, skill_r, 3)
-
-    if active_skills:
-      cur_sk = active_skills[active_skill_idx]
-      sid = cur_sk["id"]
-      cd = skill_cooldowns.get(sid, 0.0)
-
-      sk_img = _ASSETS.get_image(f"items/skill_{sid}.png", 40, 40)
-      if sk_img is not None:
-        screen.blit(sk_img, sk_img.get_rect(center=skill_center))
-      else:
-        sk_col = (255, 110, 50) if cur_sk.get("effect_id") == "shoot_fireball" else (
-            (190, 80, 255) if cur_sk.get(
-                "effect_id") == "aoe_meteor" else (90, 200, 255)
-        )
-        st_txt = font.render(cur_sk.get("name", "")[:2], True, sk_col)
-        screen.blit(st_txt, st_txt.get_rect(center=skill_center))
-
-      if cd > 0:
-        cd_surf = pygame.Surface((skill_r * 2, skill_r * 2), pygame.SRCALPHA)
-        pygame.draw.circle(cd_surf, (0, 0, 0, 150), (skill_r, skill_r), skill_r)
-        screen.blit(
-            cd_surf, (skill_center[0] - skill_r, skill_center[1] - skill_r))
-        cd_txt = small_font.render(f"{cd:.1f}", True, (255, 255, 255))
-        screen.blit(cd_txt, cd_txt.get_rect(center=skill_center))
-    else:
-      empty_txt = font.render("-", True, (180, 180, 180))
-      screen.blit(empty_txt, empty_txt.get_rect(center=skill_center))
-
-    m_rect = pygame.Rect(skill_center[0] + 18, skill_center[1] + 8, 28, 24)
-    pygame.draw.rect(screen, (25, 45, 70), m_rect, border_radius=4)
-    m_txt = q_font.render("M", True, (255, 255, 255))
-    screen.blit(m_txt, m_txt.get_rect(center=m_rect.center))
-
-    if toast_timer > 0 and toast_msg:
-      msg_surf = font.render(toast_msg, True, (255, 255, 255))
-      msg_bg = msg_surf.get_rect(
-          center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 55)).inflate(28, 14)
-      pygame.draw.rect(screen, (25, 35, 45), msg_bg, border_radius=8)
-      pygame.draw.rect(screen, (220, 220, 220),
-                       msg_bg, 2, border_radius=8)
-      screen.blit(msg_surf, msg_surf.get_rect(center=msg_bg.center))
-
-    pot_count = inv_ui.count_potions()
-    pot_box = pygame.Rect(hp_bg.right + 18, hp_bg.y - 4, 42, 42)
-    pygame.draw.rect(screen, (240, 248, 255), pot_box, border_radius=8)
-    pygame.draw.rect(screen, (40, 50, 60), pot_box, 2, border_radius=8)
-
-    pot_img = _ASSETS.get_image("items/potion.png", 28, 28)
-    if pot_img is not None:
-      screen.blit(pot_img, pot_img.get_rect(center=pot_box.center))
-    else:
-      pot_col = (235, 70, 90) if pot_count > 0 else (150, 150, 150)
-      pygame.draw.circle(
-          screen, pot_col, (pot_box.centerx, pot_box.centery + 4), 10)
-      pygame.draw.rect(screen, (220, 230, 240),
-                       (pot_box.centerx - 4, pot_box.centery - 9, 8, 6))
-      pygame.draw.rect(screen, (140, 95, 50),
-                       (pot_box.centerx - 5, pot_box.centery - 12, 10, 4))
-
-    c_rect = pygame.Rect(pot_box.right - 14, pot_box.bottom - 14, 18, 18)
-    pygame.draw.rect(screen, (25, 45, 70), c_rect, border_radius=4)
-    c_txt = small_font.render("C", True, (255, 255, 255))
-    screen.blit(c_txt, c_txt.get_rect(center=c_rect.center))
-
-    cnt_bg = pygame.Rect(pot_box.right - 14, pot_box.top - 6, 18, 18)
-    pygame.draw.rect(screen, (255, 255, 255), cnt_bg, border_radius=9)
-    pygame.draw.rect(screen, (40, 50, 60), cnt_bg, 1, border_radius=9)
-    cnt_txt = small_font.render(str(pot_count), True, (20, 20, 20))
-    screen.blit(cnt_txt, cnt_txt.get_rect(center=cnt_bg.center))
+    draw_hud(
+        screen=screen,
+        player=player,
+        inv_ui=inv_ui,
+        assets=_ASSETS,
+        font=font,
+        small_font=small_font,
+        q_font=q_font,
+        display_hp=display_hp,
+        exp_to_next=exp_to_next,
+        hp_flash_timer=hp_flash_timer,
+        active_skills=active_skills,
+        active_skill_idx=active_skill_idx,
+        skill_cooldowns=skill_cooldowns,
+        toast_msg=toast_msg,
+        toast_timer=toast_timer,
+    )
 
     pygame.display.flip()
 
@@ -1212,7 +665,7 @@ if __name__ == "__main__":
     main()
   except SystemExit:
     pass
-  except Exception as e:
+  except Exception:
     import traceback
 
     traceback.print_exc()
