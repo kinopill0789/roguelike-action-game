@@ -84,23 +84,23 @@ class FloorGenerator:
     rooms: dict[tuple[int, int], BaseRoom] = {}
     for pos, rtype in grid.items():
       if rtype == "entrance":
-        rooms[pos] = EntranceRoom(*pos)
+        rooms[pos] = EntranceRoom(*pos, floor_num=self.floor_num)
       elif rtype == "heal":
-        rooms[pos] = HealRoom(*pos)
+        rooms[pos] = HealRoom(*pos, floor_num=self.floor_num)
       elif rtype == "boss":
-        rooms[pos] = BossRoom(*pos)
+        rooms[pos] = BossRoom(*pos, floor_num=self.floor_num)
 
     for i, pos in enumerate(general_positions):
       if i == 0:
-        rooms[pos] = TreasureRoom(*pos)
+        rooms[pos] = TreasureRoom(*pos, floor_num=self.floor_num)
       else:
         r = random.random()
         if r < 0.45:
-          rooms[pos] = TreasureRoom(*pos)
+          rooms[pos] = TreasureRoom(*pos, floor_num=self.floor_num)
         elif r < 0.85:
-          rooms[pos] = MonsterRoom(*pos)
+          rooms[pos] = MonsterRoom(*pos, floor_num=self.floor_num)
         else:
-          rooms[pos] = EmptyRoom(*pos)
+          rooms[pos] = EmptyRoom(*pos, floor_num=self.floor_num)
 
     for p1, p2, d in edges:
       r1 = rooms[p1]

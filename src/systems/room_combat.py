@@ -1,3 +1,5 @@
+import json
+import os
 import random
 import pygame
 from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
@@ -30,13 +32,95 @@ def resolve_obstacles(entity, obstacles: list[dict]):
     entity.pos.update(entity.rect.centerx, entity.rect.centery)
 
 
+RARITY_WEIGHTS = {
+    "normal": 0.60,
+    "rare": 0.30,
+    "legend": 0.10,
+}
+CHEST_WEAPON_CHANCE = 0.2  # 宝箱1マスあたり武器が出る確率（残りがアイテム）
+
+_ITEMS_CACHE: list[dict] | None = None
+
+
+def load_items_data(json_path: str = "data/items.json") -> list[dict]:
+  global _ITEMS_CACHE
+  if _ITEMS_CACHE is not None:
+    return _ITEMS_CACHE
+  if not os.path.exists(json_path):
+    _ITEMS_CACHE = []
+    return _ITEMS_CACHE
+  with open(json_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+  _ITEMS_CACHE = data if isinstance(data, list) else []
+  return _ITEMS_CACHE
+
+
+def pick_weighted_item(items_data: list[dict]) -> dict:
+  if not items_data:
+    return {"name": "回復薬", "type": "item", "id": "potion"}
+  weights = [
+      RARITY_WEIGHTS.get(str(it.get("rarity", "normal")).lower(), 0.5)
+      for it in items_data
+  ]
+  chosen = random.choices(items_data, weights=weights, k=1)[0]
+  return {
+      "name": chosen.get("name", "アイテム"),
+      "type": "item",
+      "id": chosen.get("id", ""),
+      "effect_id": chosen.get("effect_id", ""),
+      "category": chosen.get("category", "consumable"),
+      "rarity": chosen.get("rarity", "normal"),
+      "value": chosen.get("value", 0),
+  }
+
+
 def get_room_solid_obstacles(room) -> list[dict]:
   obs = list(getattr(room, "obstacles", []))
+  obs.extend(getattr(room, "terrain_solid", []))
   if room.room_type == "treasure":
     chest_rect = pygame.Rect(0, 0, 48, 48)
     chest_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
     obs.append({"rect": chest_rect, "type": "chest"})
   return obs
+
+def get_room_solid_obstacles_for_projectiles(room) -> list[dict]:
+  obs = get_room_solid_obstacles(room)
+  solid_obs = []
+  for ob in obs:
+    if isinstance(ob, dict):
+      if "solid" in ob:
+        val = ob.get("solid")
+        if isinstance(val, bool) and not val:
+          continue
+        if str(val).strip().lower() in ("0", "false", "f", "no", "n", "off"):
+          continue
+      data = ob.get("data")
+      if isinstance(data, dict) and "solid" in data:
+        val = data.get("solid")
+        if isinstance(val, bool) and not val:
+          continue
+        if str(val).strip().lower() in ("0", "false", "f", "no", "n", "off"):
+          continue
+    solid_obs.append(ob)
+  return solid_obs
+
+def _is_enemy_enabled(row: dict) -> bool:
+  if "enable" not in row:
+    return True
+  val = row.get("enable")
+  if val is None:
+    return False
+  return str(val).strip().lower() in ("t", "true", "1")
+
+
+def _enemy_floor(row: dict) -> int:
+  raw = row.get("floor", 1)
+  if raw is None or raw == "":
+    return 1
+  try:
+    return int(float(raw))
+  except (TypeError, ValueError):
+    return 1
 
 
 def spawn_room_enemies(
@@ -48,15 +132,29 @@ def spawn_room_enemies(
   if room.spawned:
     return
   room.spawned = True
+
+  enabled_enemies = [
+      e for e in enemies_data if isinstance(e, dict) and _is_enemy_enabled(e)
+  ]
+  if not enabled_enemies:
+    return
+
   if room.room_type in ("monster", "treasure"):
     candidates = [
         e
-        for e in enemies_data
-        if e.get("rank") in ("weak", "strong") and e.get("floor", 1) <= current_floor
+        for e in enabled_enemies
+        if e.get("rank") in ("weak", "strong") and _enemy_floor(e) == current_floor
     ]
     if not candidates:
-      candidates = [e for e in enemies_data if e.get(
-          "rank") in ("weak", "strong")]
+      candidates = [
+          e
+          for e in enabled_enemies
+          if e.get("rank") in ("weak", "strong") and _enemy_floor(e) <= current_floor
+      ]
+    if not candidates:
+      candidates = [
+          e for e in enabled_enemies if e.get("rank") in ("weak", "strong")
+      ]
     if not candidates:
       return
     count = random.randint(
@@ -65,6 +163,7 @@ def spawn_room_enemies(
     door_safe_zones = [
         room.get_door_rect(d).inflate(180, 180) for d in room.neighbors
     ]
+    blocked_obs = get_room_solid_obstacles(room)
 
     for _ in range(count):
       data = random.choice(candidates)
@@ -78,10 +177,8 @@ def spawn_room_enemies(
         test_rect = pygame.Rect(0, 0, size, size)
         test_rect.center = (tx, ty)
 
-        hit_obstacle = any(
-            test_rect.colliderect(ob["rect"])
-            for ob in getattr(room, "obstacles", [])
-        )
+        hit_obstacle = any(test_rect.colliderect(
+            ob["rect"]) for ob in blocked_obs)
         hit_pit = any(
             test_rect.colliderect(pit["rect"])
             for pit in getattr(room, "pits", [])
@@ -97,17 +194,16 @@ def spawn_room_enemies(
   elif room.room_type == "boss":
     bosses = [
         e
-        for e in enemies_data
-        if e.get("rank") == "boss" and e.get("floor", 1) == current_floor
+        for e in enabled_enemies
+        if e.get("rank") == "boss" and _enemy_floor(e) == current_floor
     ]
     if not bosses:
-      bosses = [e for e in enemies_data if e.get("rank") == "boss"]
+      bosses = [e for e in enabled_enemies if e.get("rank") == "boss"]
     if bosses:
       room.enemies.append(
           Enemy(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 -
                 80, bosses[0], difficulty=difficulty)
       )
-
 
 def apply_skill(player: Player, skill: dict):
   sid = skill.get("id", "")
@@ -177,13 +273,14 @@ def open_or_interact_room(
       grid: list[list[dict | None]] = [
           [None for _ in range(5)] for _ in range(4)
       ]
+      items_data = load_items_data("data/items.json")
       for _ in range(random.randint(2, 4)):
         r, c = random.randint(0, 3), random.randint(0, 4)
-        if random.random() < 0.6 and weapon_list:
+        if random.random() < CHEST_WEAPON_CHANCE and weapon_list:
           w = random.choice(weapon_list)
           grid[r][c] = {"name": w.name, "type": "weapon", "obj": w}
         else:
-          grid[r][c] = {"name": "回復薬", "type": "item", "id": "potion"}
+          grid[r][c] = pick_weighted_item(items_data)
       room.chest_grid = grid
       room.opened = True
     chest_ui.open(room)

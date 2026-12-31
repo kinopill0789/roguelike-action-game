@@ -1,9 +1,22 @@
 import json
+import math
 import os
 import pygame
-import math
-from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT, WALL_THICKNESS
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
 from src.systems.asset_manager import AssetManager
+from src.entities.enemy_actions import (
+    EnemyProjectile,
+    SPECIAL_ACTIONS,
+    Shockwave,
+)
+from src.combat.status_effects import (
+    ActiveStatus,
+    apply_status as _apply_status_effect,
+    get_status_modifiers,
+    parse_immune_statuses,
+    step_statuses,
+)
+
 _ASSETS = AssetManager()
 
 DIFFICULTY_PARAMS = {
@@ -12,98 +25,106 @@ DIFFICULTY_PARAMS = {
     "hard": {"hp": 1.25, "atk": 1.25, "speed": 1.28, "windup": 0.68, "cd": 0.65, "strafe": 0.60},
 }
 
+INVALID_ACTION_VALUES = {"", "none", "null", "nan", "-"}
 
-class EnemyProjectile:
 
-  def __init__(self, x: float, y: float, vel: pygame.Vector2, damage: int, radius: int = 9, color=(255, 110, 180)):
-    self.pos = pygame.Vector2(x, y)
-    self.vel = vel
-    self.damage = damage
-    self.radius = radius
-    self.color = color
-    self.rect = pygame.Rect(0, 0, radius * 2, radius * 2)
-    self.rect.center = (int(x), int(y))
+def _normalize_action_name(val) -> str | None:
+  if val is None:
+    return None
+  s = str(val).strip().lower()
+  if not s or s in INVALID_ACTION_VALUES:
+    return None
+  return s
 
-  def update(self, dt: float) -> bool:
-    self.pos += self.vel * dt
-    self.rect.center = (int(self.pos.x), int(self.pos.y))
-    if (
-        self.pos.x < WALL_THICKNESS
-        or self.pos.x > SCREEN_WIDTH - WALL_THICKNESS
-        or self.pos.y < WALL_THICKNESS
-        or self.pos.y > SCREEN_HEIGHT - WALL_THICKNESS
-    ):
-      return False
+
+def _parse_actions(data: dict) -> list[str]:
+  raw_list: list = []
+  extra = data.get("actions")
+  if isinstance(extra, list):
+    raw_list.extend(extra)
+  elif isinstance(extra, str):
+    raw_list.extend(extra.replace("、", ",").split(","))
+  raw_list.extend([data.get("action_1"), data.get("action_2")])
+
+  actions: list[str] = []
+  for item in raw_list:
+    name = _normalize_action_name(item)
+    if name and name not in actions:
+      actions.append(name)
+  return actions
+
+
+def _safe_int(val, default: int) -> int:
+  if val is None or val == "":
+    return default
+  try:
+    if isinstance(val, float) and math.isnan(val):
+      return default
+    return int(float(val))
+  except (TypeError, ValueError):
+    return default
+
+
+def _safe_float(val, default: float) -> float:
+  if val is None or val == "":
+    return default
+  try:
+    res = float(val)
+    return default if math.isnan(res) else res
+  except (TypeError, ValueError):
+    return default
+
+
+def _to_bool(val, default: bool = False) -> bool:
+  if isinstance(val, bool):
+    return val
+  if val is None or val == "":
+    return default
+  s = str(val).strip().lower()
+  if s in ("1", "true", "t", "yes", "y", "on"):
     return True
-
-  def draw(self, surface: pygame.Surface):
-    pygame.draw.circle(surface, self.color, (int(
-        self.pos.x), int(self.pos.y)), self.radius)
-    pygame.draw.circle(surface, (255, 255, 255), (int(
-        self.pos.x), int(self.pos.y)), self.radius, 2)
-
-
-class Shockwave:
-
-  def __init__(self, x: float, y: float, damage: int, max_radius: float = 210.0, speed: float = 280.0):
-    self.pos = pygame.Vector2(x, y)
-    self.damage = damage
-    self.radius = 24.0
-    self.max_radius = max_radius
-    self.speed = speed
-    self.thickness = 14
-    self.has_hit = False
-
-  def update(self, dt: float) -> bool:
-    self.radius += self.speed * dt
-    return self.radius < self.max_radius
-
-  def hits_player(self, player_rect: pygame.Rect) -> bool:
-    if self.has_hit:
-      return False
-    dist = self.pos.distance_to(pygame.Vector2(player_rect.center))
-    return abs(dist - self.radius) <= self.thickness + player_rect.width * 0.35
-
-  def draw(self, surface: pygame.Surface):
-    ratio = max(0.0, 1.0 - self.radius / self.max_radius)
-    alpha = int(220 * ratio)
-    r = int(self.radius)
-    s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
-    center = (r + 8, r + 8)
-    pygame.draw.circle(s, (255, 160, 60, alpha), center, r, self.thickness)
-    pygame.draw.circle(s, (255, 240, 180, alpha), center, r, 3)
-    surface.blit(s, (int(self.pos.x - center[0]), int(self.pos.y - center[1])))
+  if s in ("0", "false", "f", "no", "n", "off"):
+    return False
+  return default
 
 
 class Enemy:
+
   def __init__(self, x: float, y: float, data: dict, difficulty: str = "normal"):
     self.data = data
-    self.id = data.get("id", "slime")
-    self.name = data.get("name", "スライム")
-    self.rank = data.get("rank", "weak")
+    self.id = str(data.get("id") or "slime")
+    self.name = str(data.get("name") or "スライム")
+    self.rank = str(data.get("rank") or "weak")
     self.difficulty = difficulty if difficulty in DIFFICULTY_PARAMS else "normal"
     p = DIFFICULTY_PARAMS[self.difficulty]
 
-    self.hp = max(1, int(int(data.get("hp", 30)) * p["hp"]))
+    self.hp = max(1, int(_safe_int(data.get("hp"), 30) * p["hp"]))
     self.max_hp = self.hp
-    self.atk = max(1, int(int(data.get("atk", 10)) * p["atk"]))
-    self.speed = float(data.get("speed", 90)) * p["speed"]
-    self.detect_range = float(data.get("detect_range", 550))
+    self.atk = max(1, int(_safe_int(data.get("atk"), 10) * p["atk"]))
+    self.speed = _safe_float(data.get("speed"), 90.0) * p["speed"]
+    self.detect_range = _safe_float(data.get("detect_range"), 550.0)
     self.anim_time = 0.0
-    self.exp = int(data.get("exp", 15))
+    self.exp = _safe_int(data.get("exp"), 15)
     self.windup_mult = p["windup"]
     self.cd_mult = p["cd"]
     self.strafe_power = p["strafe"]
     self.strafe_dir = 1 if (int(x) + int(y)) % 2 == 0 else -1
 
-    self.actions = [a for a in (
-        data.get("action_1"), data.get("action_2")) if a]
+    self.actions = _parse_actions(data)
     self.action_cooldown = 2.6 * self.cd_mult
     self.action_index = 0
     self.pending_action: str | None = None
+    self.last_player_pos = pygame.Vector2(x, y)
 
     self.projectiles: list[EnemyProjectile] = []
     self.shockwaves: list[Shockwave] = []
+    self.punch_zones: list[dict] = []
+    self.slash_jobs: list[dict] = []
+    self.slash_effects: list[dict] = []
+    self.beam_effects: list[dict] = []
+    self.laser_charge: dict | None = None
+    self.laser_fire_timer: float = 0.0
+    self.pending_special_damage: int = 0
 
     size = 64 if self.rank == "boss" else 38
     self.rect = pygame.Rect(0, 0, size, size)
@@ -122,19 +143,97 @@ class Enemy:
     self.attack_has_hit = False
     self.attack_rect: pygame.Rect | None = None
 
-    self.texture = data.get("texture")
+    tex = data.get("texture")
+    self.texture = str(tex).strip() if tex else None
+
+    self.immune_statuses: set[str] = parse_immune_statuses(
+        data.get("immune_statuses")
+    )
+    self.instant_death_immune: bool = (
+        self.rank == "boss"
+        or _to_bool(data.get("instant_death_immune"), False)
+    )
+    self.statuses: dict[str, ActiveStatus] = {}
+    self.status_damage_mult = 1.0
+
+    eid = str(data.get("id", "")).strip()
+    self.knockback_resist = float(
+        data.get("knockback_resist", 1.0 if eid == "pitcher_plant" else 0.0))
+    self.immovable = bool(data.get("immovable", self.knockback_resist >= 1.0))
 
   @property
   def is_alive(self) -> bool:
     return self.hp > 0
 
   def take_damage(self, amount: int):
-    self.hp = max(0, self.hp - amount)
+    mods = get_status_modifiers(self.statuses)
+    dmg = max(1, int(round(amount * mods["damage_taken_mult"])))
+    self.hp = max(0, self.hp - dmg)
     self.hit_flash_timer = 0.12
 
-  def apply_knockback(self, direction: pygame.Vector2, force: float = 280.0):
-    if direction.length_squared() > 0:
-      self.knockback_vel = direction.normalize() * force
+  def is_status_immune(self, status_type: str) -> bool:
+    key = (status_type or "").strip().lower()
+    if key == "instant_death" and self.instant_death_immune:
+      return True
+    return "all" in self.immune_statuses or key in self.immune_statuses
+
+  def apply_status(
+      self,
+      status_type: str,
+      duration: float = 4.0,
+      power: float = 0.03,
+      rate: float = 0.02,
+      def_down: float = 0.15,
+      cd_mult: float = 1.2,
+      speed_mult: float = 0.65,
+      steps: list[float] | None = None,
+  ) -> tuple[bool, str]:
+    if not self.is_alive:
+      return False, "dead"
+    ok, reason = _apply_status_effect(
+        self.statuses,
+        status_type,
+        duration=duration,
+        power=power,
+        rate=rate,
+        def_down=def_down,
+        cd_mult=cd_mult,
+        speed_mult=speed_mult,
+        steps=steps,
+        immune_statuses=self.immune_statuses,
+        is_boss=(self.rank == "boss"),
+        instant_death_immune=self.instant_death_immune,
+    )
+    if ok and reason == "instant_kill":
+      self.hp = 0
+      self.hit_flash_timer = 0.2
+    return ok, reason
+
+  def update_statuses(self, dt: float) -> list[tuple[str, int]]:
+    if not self.statuses or not self.is_alive:
+      self.status_damage_mult = 1.0
+      return []
+
+    mods = get_status_modifiers(self.statuses)
+    self.status_damage_mult = mods["damage_taken_mult"]
+
+    events = step_statuses(self.statuses, dt, self.max_hp, tick_interval=1.0)
+    dmg_events: list[tuple[str, int]] = []
+    for kind, dmg in events:
+      if not self.is_alive:
+        break
+      self.hp = max(0, self.hp - dmg)
+      self.hit_flash_timer = max(self.hit_flash_timer, 0.08)
+      dmg_events.append((kind, dmg))
+    return dmg_events
+
+  def apply_knockback(self, direction, force: float = 200.0):
+    if getattr(self, "immovable", False) or float(getattr(self, "knockback_resist", 0.0)) >= 1.0:
+      return
+    vec = pygame.Vector2(direction)
+    if vec.length_squared() <= 1e-6:
+      return
+    self.knockback_vel += vec.normalize() * float(force)
     if self.state == "windup":
       self.state = "chase"
       self.attack_cooldown = max(self.attack_cooldown, 0.35 * self.cd_mult)
@@ -162,18 +261,34 @@ class Enemy:
       return
 
   def _execute_special_action(self, action_name: str):
-    if action_name == "shockwave":
-      self.shockwaves.append(
-          Shockwave(self.pos.x, self.pos.y, damage=max(1, int(self.atk * 0.9))))
-    elif action_name == "radial_shot":
-      count = 8
-      shot_speed = 210.0 if self.difficulty != "hard" else 255.0
-      dmg = max(1, int(self.atk * 0.7))
-      for i in range(count):
-        angle = (math.pi * 2 / count) * i
-        vel = pygame.Vector2(math.cos(angle), math.sin(angle)) * shot_speed
-        self.projectiles.append(EnemyProjectile(
-            self.pos.x, self.pos.y, vel, damage=dmg))
+    handler = SPECIAL_ACTIONS.get(action_name)
+    if handler is not None:
+      handler(self, self.last_player_pos)
+
+  @staticmethod
+  def _segment_circle_hit(
+      p0: pygame.Vector2, p1: pygame.Vector2, center: pygame.Vector2, radius: float
+  ) -> bool:
+    seg = p1 - p0
+    seg_len_sq = seg.length_squared()
+    if seg_len_sq <= 1e-6:
+      return p0.distance_to(center) <= radius
+    t = max(0.0, min(1.0, (center - p0).dot(seg) / seg_len_sq))
+    closest = p0 + seg * t
+    return closest.distance_to(center) <= radius
+
+  @staticmethod
+  def _segment_rect_end(
+      origin: pygame.Vector2, direction: pygame.Vector2, length: float, rect: pygame.Rect
+  ) -> float | None:
+    step = 12.0
+    dist = step
+    while dist <= length:
+      pt = origin + direction * dist
+      if rect.collidepoint(int(pt.x), int(pt.y)):
+        return dist
+      dist += step
+    return None
 
   def check_special_hit(self, player_rect: pygame.Rect) -> int:
     total_dmg = 0
@@ -189,10 +304,46 @@ class Enemy:
       if sw.hits_player(player_rect):
         sw.has_hit = True
         total_dmg += sw.damage
+
+    player_center = pygame.Vector2(player_rect.center)
+    player_r = max(player_rect.width, player_rect.height) * 0.45
+    for pz in self.punch_zones:
+      if pz.get("has_hit"):
+        continue
+      if pz["pos"].distance_to(player_center) <= pz["radius"] + player_r:
+        pz["has_hit"] = True
+        total_dmg += pz["damage"]
+
+    for bm in self.beam_effects:
+      if bm.get("has_hit"):
+        continue
+      start = bm["start"]
+      end = bm["end"]
+      half_w = float(bm.get("width", 18.0)) * 0.5
+      if self._segment_circle_hit(start, end, player_center, half_w + player_r):
+        if bm.get("tick_damage", False):
+          if bm.get("hit_cd", 0.0) <= 0.0:
+            bm["hit_cd"] = float(bm.get("hit_interval", 0.22))
+            total_dmg += bm["damage"]
+        else:
+          bm["has_hit"] = True
+          total_dmg += bm["damage"]
+
+    if self.pending_special_damage > 0:
+      total_dmg += self.pending_special_damage
+      self.pending_special_damage = 0
     return total_dmg
 
-  def update(self, dt: float, player_pos: pygame.Vector2, pits: list[dict] | None = None):
+  def update(
+      self,
+      dt: float,
+      player_pos: pygame.Vector2,
+      pits: list[dict] | None = None,
+      obstacles: list[dict] | None = None,
+  ):
     pit_list = pits or []
+    obs_list = obstacles or []
+    self.last_player_pos = pygame.Vector2(player_pos)
     self.anim_time += dt
     if self.hit_flash_timer > 0:
       self.hit_flash_timer -= dt
@@ -201,8 +352,154 @@ class Enemy:
     if self.action_cooldown > 0:
       self.action_cooldown -= dt
 
-    self.projectiles = [p for p in self.projectiles if p.update(dt)]
+    mods = get_status_modifiers(self.statuses)
+    speed_mult = mods["speed_mult"]
+    shock_cd_mult = mods["cooldown_mult"]
+
+    def _is_solid_obstacle(ob) -> bool:
+      if isinstance(ob, dict):
+        for key in ("solid", "is_solid"):
+          if key in ob:
+            return _to_bool(ob.get(key), True)
+        data = ob.get("data")
+        if isinstance(data, dict) and "solid" in data:
+          return _to_bool(data.get("solid"), True)
+        return True
+      for attr in ("solid", "is_solid"):
+        if hasattr(ob, attr):
+          return _to_bool(getattr(ob, attr), True)
+      return True
+
+    kept_proj = []
+    for p in self.projectiles:
+      if not p.update(dt):
+        continue
+      hit_solid = False
+      for ob in obs_list:
+        if not _is_solid_obstacle(ob):
+          continue
+        rect = ob.get("rect") if isinstance(
+            ob, dict) else getattr(ob, "rect", None)
+        if rect is not None and p.rect.colliderect(rect):
+          hit_solid = True
+          break
+      if not hit_solid:
+        kept_proj.append(p)
+    self.projectiles = kept_proj
+
     self.shockwaves = [sw for sw in self.shockwaves if sw.update(dt)]
+    next_zones = []
+    for pz in self.punch_zones:
+      pz["timer"] -= dt
+      if pz["timer"] > 0.0:
+        next_zones.append(pz)
+    self.punch_zones = next_zones
+
+    next_slashes = []
+    for job in self.slash_jobs:
+      job["timer"] -= dt
+      while job["remaining"] > 0 and job["timer"] <= 0.0:
+        job["timer"] += job["interval"]
+        job["remaining"] -= 1
+        origin = pygame.Vector2(self.pos)
+        slash_dir = pygame.Vector2(job.get("dir", (1.0, 0.0)))
+        if slash_dir.length_squared() <= 1e-6:
+          slash_dir = pygame.Vector2(1.0, 0.0)
+        else:
+          slash_dir = slash_dir.normalize()
+        angle_offset = (5 - job["remaining"]) * 0.45
+        draw_dir = slash_dir.rotate_rad(angle_offset)
+        self.slash_effects.append({
+            "pos": origin + draw_dir * 28.0,
+            "dir": draw_dir,
+            "radius": float(job.get("radius", 135.0)) * 0.45,
+            "timer": 0.14,
+            "duration": 0.14,
+        })
+        if player_pos.distance_to(self.pos) <= job["radius"]:
+          self.pending_special_damage += job["damage"]
+      if job["remaining"] > 0:
+        next_slashes.append(job)
+    self.slash_jobs = next_slashes
+
+    next_effects = []
+    for fx in self.slash_effects:
+      fx["timer"] -= dt
+      if fx["timer"] > 0.0:
+        next_effects.append(fx)
+    self.slash_effects = next_effects
+
+    next_beams = []
+    for bm in self.beam_effects:
+      bm["timer"] -= dt
+      if bm.get("hit_cd", 0.0) > 0.0:
+        bm["hit_cd"] = max(0.0, bm["hit_cd"] - dt)
+      if bm["timer"] <= 0.0:
+        continue
+
+      # 発射時の座標を保持（追従させないことで本体移動とのズレを防ぐ）
+      origin = pygame.Vector2(bm.get("origin", bm.get("start", self.pos)))
+      direction = pygame.Vector2(bm["dir"])
+      if direction.length_squared() <= 1e-6:
+        direction = pygame.Vector2(1.0, 0.0)
+      else:
+        direction = direction.normalize()
+
+      max_len = float(bm.get("length", 440.0))
+      if not bm.get("pierce_solid", False):
+        clipped_len = max_len
+        for ob in obs_list:
+          if not _is_solid_obstacle(ob):
+            continue
+          rect = (
+              ob.get("rect") if isinstance(
+                  ob, dict) else getattr(ob, "rect", None)
+          )
+          if rect is None:
+            continue
+          hit_dist = self._segment_rect_end(
+              origin, direction, clipped_len, rect
+          )
+          if hit_dist is not None and hit_dist < clipped_len:
+            clipped_len = hit_dist
+        bm["start"] = origin
+        bm["end"] = origin + direction * clipped_len
+      else:
+        bm["start"] = origin
+        bm["end"] = origin + direction * max_len
+
+      next_beams.append(bm)
+      self.beam_effects = next_beams
+
+      origin = pygame.Vector2(self.pos)
+      direction = pygame.Vector2(bm["dir"])
+      if direction.length_squared() <= 1e-6:
+        direction = pygame.Vector2(1.0, 0.0)
+      else:
+        direction = direction.normalize()
+
+      max_len = float(bm.get("length", 460.0))
+      if not bm.get("pierce_solid", False):
+        clipped_len = max_len
+        for ob in obs_list:
+          if not _is_solid_obstacle(ob):
+            continue
+          rect = ob.get("rect") if isinstance(
+              ob, dict) else getattr(ob, "rect", None)
+          if rect is None:
+            continue
+          hit_dist = self._segment_rect_end(
+              origin, direction, clipped_len, rect)
+          if hit_dist is not None and hit_dist < clipped_len:
+            clipped_len = hit_dist
+        bm["start"] = origin
+        bm["end"] = origin + direction * clipped_len
+      else:
+        bm["start"] = origin
+        bm["end"] = origin + direction * max_len
+
+      next_beams.append(bm)
+    self.beam_effects = next_beams
 
     diff = player_pos - self.pos
     dist = diff.length()
@@ -213,30 +510,74 @@ class Enemy:
         self.pending_action = self.actions[self.action_index % len(
             self.actions)]
         self.action_index += 1
-        self.state = "special_windup"
-        self.state_timer = 0.65 * self.windup_mult
+        if self.pending_action == "water_laser":
+          # 捕捉と同時に発射方向・狙い位置を確定し、2秒間その場で停止する
+          direction = diff.normalize() if dist > 1e-6 else pygame.Vector2(1, 0)
+          self.laser_charge = {
+              "timer": 2.0,
+              "duration": 2.0,
+              "dir": direction,
+              "aim_pos": pygame.Vector2(player_pos),
+              "length": 440.0,
+          }
+          self.pending_action = None
+          self.state = "laser_charge"
+        else:
+          self.state = "special_windup"
+          self.state_timer = 0.65 * self.windup_mult * shock_cd_mult
       elif self.attack_range < dist <= self.detect_range:
         direction = diff.normalize()
         if self.strafe_power > 0 and dist < 240:
           perp = pygame.Vector2(-direction.y, direction.x) * self.strafe_dir
           wave = math.sin(self.anim_time * 2.5) * self.strafe_power
           direction = (direction + perp * wave).normalize()
-        self._move_avoiding_pits(direction * self.speed * dt, pit_list)
+        self._move_avoiding_pits(
+            direction * self.speed * speed_mult * dt, pit_list)
       elif dist <= self.attack_range and self.attack_cooldown <= 0:
         self.state = "windup"
         base_windup = 0.42 if self.rank == "boss" else 0.32
-        self.state_timer = base_windup * self.windup_mult
+        self.state_timer = base_windup * self.windup_mult * shock_cd_mult
         self.attack_dir = diff.normalize() if dist > 0 else pygame.Vector2(1, 0)
         self.attack_has_hit = False
+
+    elif self.state == "laser_charge":
+      if self.laser_charge is not None:
+        self.laser_charge["timer"] -= dt
+        if self.laser_charge["timer"] <= 0.0:
+          charge = self.laser_charge
+          self.laser_charge = None
+          handler = SPECIAL_ACTIONS.get("water_laser")
+          if handler is not None:
+            try:
+              handler(self, charge["aim_pos"], locked_dir=charge["dir"])
+            except TypeError:
+              handler(self, charge["aim_pos"])
+          self.state = "chase"
+          self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+      else:
+        self.state = "chase"
+        self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
 
     elif self.state == "special_windup":
       self.state_timer -= dt
       if self.state_timer <= 0:
-        if self.pending_action:
-          self._execute_special_action(self.pending_action)
-        self.pending_action = None
-        self.state = "chase"
-        self.action_cooldown = 3.2 * self.cd_mult
+        if self.pending_action == "water_laser":
+          direction = diff.normalize() if dist > 1e-6 else pygame.Vector2(1, 0)
+          self.laser_charge = {
+              "timer": 2.0,
+              "duration": 2.0,
+              "dir": direction,
+              "aim_pos": pygame.Vector2(player_pos),
+              "length": 440.0,
+          }
+          self.pending_action = None
+          self.state = "laser_charge"
+        else:
+          if self.pending_action:
+            self._execute_special_action(self.pending_action)
+          self.pending_action = None
+          self.state = "chase"
+          self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
 
     elif self.state == "windup":
       self.state_timer -= dt
@@ -246,8 +587,9 @@ class Enemy:
 
     elif self.state == "attack":
       self.state_timer -= dt
-      lunge_speed = (280.0 if self.rank == "boss" else 235.0) * \
-          (1.1 if self.difficulty == "hard" else 1.0)
+      lunge_speed = (280.0 if self.rank == "boss" else 235.0) * (
+          1.1 if self.difficulty == "hard" else 1.0
+      ) * speed_mult
       self._move_avoiding_pits(self.attack_dir * lunge_speed * dt, pit_list)
 
       atk_size = 56 if self.rank == "boss" else 34
@@ -259,7 +601,7 @@ class Enemy:
         self.state = "chase"
         self.attack_rect = None
         base_cd = 1.15 if self.rank == "boss" else 0.95
-        self.attack_cooldown = base_cd * self.cd_mult
+        self.attack_cooldown = base_cd * self.cd_mult * shock_cd_mult
 
     if self.knockback_vel.length_squared() > 1.0:
       self.pos += self.knockback_vel * dt
@@ -276,9 +618,94 @@ class Enemy:
     for sw in self.shockwaves:
       sw.draw(surface)
 
+    for pz in self.punch_zones:
+      ratio = max(0.0, pz["timer"] / max(0.001, pz["duration"]))
+      alpha = int(170 * ratio)
+      r = int(pz["radius"])
+      s = pygame.Surface((r * 2 + 12, r * 2 + 12), pygame.SRCALPHA)
+      c = (r + 6, r + 6)
+      pygame.draw.circle(s, (190, 145, 105, alpha), c, r)
+      pygame.draw.circle(s, (255, 235, 200, min(255, alpha + 50)), c, r, 3)
+      surface.blit(s, (int(pz["pos"].x - c[0]), int(pz["pos"].y - c[1])))
+
+    for fx in self.slash_effects:
+      ratio = max(0.0, fx["timer"] / max(0.001, fx["duration"]))
+      alpha = int(220 * ratio)
+      r = int(fx["radius"])
+      s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
+      c = (r + 8, r + 8)
+      perp = pygame.Vector2(-fx["dir"].y, fx["dir"].x) * r
+      p0 = (c[0] - perp.x, c[1] - perp.y)
+      p1 = (c[0] + perp.x, c[1] + perp.y)
+      pygame.draw.line(s, (180, 255, 235, alpha), p0, p1, 6)
+      pygame.draw.line(s, (255, 255, 255, alpha), p0, p1, 2)
+      pygame.draw.circle(s, (140, 235, 215, alpha // 4), c, r, 2)
+      surface.blit(s, (int(fx["pos"].x - c[0]), int(fx["pos"].y - c[1])))
+
+    if self.laser_charge is not None:
+      lc = self.laser_charge
+      progress = 1.0 - max(0.0, lc["timer"] / max(0.001, lc["duration"]))
+      direction = pygame.Vector2(lc["dir"])
+      start = pygame.Vector2(self.pos)
+      end = start + direction * float(lc.get("length", 440.0))
+
+      min_x = int(min(start.x, end.x) - 24)
+      min_y = int(min(start.y, end.y) - 24)
+      max_x = int(max(start.x, end.x) + 24)
+      max_y = int(max(start.y, end.y) + 24)
+      surf = pygame.Surface(
+          (max(16, max_x - min_x), max(16, max_y - min_y)), pygame.SRCALPHA
+      )
+      p0 = (start.x - min_x, start.y - min_y)
+      p1 = (end.x - min_x, end.y - min_y)
+      pygame.draw.line(surf, (90, 210, 255, 70), p0, p1, 6)
+      core_alpha = int(70 + 185 * progress)
+      core_w = 2 if progress < 0.8 else 5
+      pygame.draw.line(surf, (210, 250, 255, core_alpha), p0, p1, core_w)
+      surface.blit(surf, (min_x, min_y))
+
+    for bm in self.beam_effects:
+      ratio = max(0.0, bm["timer"] / max(0.001, bm["duration"]))
+      alpha = int(230 * ratio)
+      width = max(4, int(bm.get("width", 18.0) * (0.5 + 0.5 * ratio)))
+      start = bm["start"]
+      end = bm["end"]
+
+      min_x = int(min(start.x, end.x) - width - 12)
+      min_y = int(min(start.y, end.y) - width - 12)
+      max_x = int(max(start.x, end.x) + width + 12)
+      max_y = int(max(start.y, end.y) + width + 12)
+      w = max(16, max_x - min_x)
+      h = max(16, max_y - min_y)
+
+      surf = pygame.Surface((w, h), pygame.SRCALPHA)
+      p0 = (start.x - min_x, start.y - min_y)
+      p1 = (end.x - min_x, end.y - min_y)
+
+      if bm.get("rainbow", False):
+        colors = [
+            (255, 90, 120, alpha),
+            (255, 210, 70, alpha),
+            (90, 240, 180, alpha),
+            (110, 170, 255, alpha),
+        ]
+        phase = int(self.anim_time * 18) % len(colors)
+        outer_col = colors[phase]
+        pygame.draw.line(surf, outer_col, p0, p1, width + 8)
+        pygame.draw.line(surf, (255, 255, 255, min(
+            255, alpha + 25)), p0, p1, max(3, width // 2))
+      else:
+        outer_col = (*bm.get("color", (70, 195, 255))[:3], alpha)
+        core_col = (*bm.get("core_color", (215, 250, 255))
+                    [:3], min(255, alpha + 25))
+        pygame.draw.line(surf, outer_col, p0, p1, width + 6)
+        pygame.draw.line(surf, core_col, p0, p1, max(3, width // 2))
+
+      surface.blit(surf, (min_x, min_y))
+
     if self.hit_flash_timer > 0:
       color = (255, 255, 255)
-    elif self.state == "special_windup":
+    elif self.state in ("special_windup", "laser_charge"):
       blink = int(self.anim_time * 28) % 2 == 0
       color = (255, 220, 90) if blink else (210, 120, 255)
     elif self.state == "windup":
@@ -294,7 +721,7 @@ class Enemy:
       color = (60, 190, 90)
 
     shake_x = int(math.sin(self.anim_time * 60.0) *
-                  3) if self.state in ("windup", "special_windup") else 0
+                  3) if self.state in ("windup", "special_windup", "laser_charge") else 0
     bob = int(math.sin(self.anim_time * 5.0) *
               3) if self.state == "chase" else 0
     draw_rect = self.rect.move(shake_x, bob)
@@ -313,7 +740,15 @@ class Enemy:
       surface.blit(atk_surf, self.attack_rect.topleft)
 
     for p in self.projectiles:
-      p.draw(surface)
+      draw_fn = getattr(p, "draw", None)
+      if callable(draw_fn):
+        draw_fn(surface)
+      else:
+        pos = getattr(p, "pos", None)
+        if pos is not None:
+          rad = int(getattr(p, "radius", 9))
+          col = getattr(p, "color", (255, 110, 180))
+          pygame.draw.circle(surface, col, (int(pos.x), int(pos.y)), rad)
 
     bar_w = self.rect.width
     bar_h = 6
@@ -327,14 +762,7 @@ class Enemy:
 
 def load_enemies_data(json_path: str = "data/enemies.json") -> list[dict]:
   if not os.path.exists(json_path):
-    return [
-        {"id": "slime", "name": "スライム", "rank": "weak", "floor": 1,
-            "hp": 30, "atk": 10, "speed": 90, "detect_range": 280, "exp": 15},
-        {"id": "goblin", "name": "ゴブリン戦士", "rank": "strong", "floor": 1,
-            "hp": 55, "atk": 15, "speed": 110, "detect_range": 300, "exp": 30},
-        {"id": "boss_1f", "name": "キングスライム", "rank": "boss", "floor": 1,
-            "hp": 220, "atk": 20, "speed": 80, "detect_range": 600, "exp": 100,
-            "action_1": "shockwave", "action_2": "radial_shot"},
-    ]
+    return []
   with open(json_path, "r", encoding="utf-8") as f:
-    return json.load(f)
+    data = json.load(f)
+  return data if isinstance(data, list) else []

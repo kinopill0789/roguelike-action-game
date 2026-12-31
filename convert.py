@@ -13,6 +13,7 @@ SHEET_MAPPING = {
     "アイテム": "items.json",
     "モンスター": "enemies.json",
     "部屋": "room_layouts.json",
+    "地形ギミック": "room_gimmicks.json",
 }
 
 

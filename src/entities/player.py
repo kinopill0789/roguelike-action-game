@@ -5,6 +5,12 @@ from src.settings import (
 )
 from src.combat.weapon import Weapon, SlashEffect, Projectile
 from src.combat.effects import trigger_effect
+from src.combat.status_effects import (
+    ActiveStatus,
+    apply_status as _apply_status_effect,
+    get_status_modifiers,
+    step_statuses,
+)
 from src.systems.asset_manager import AssetManager
 
 _ASSETS = AssetManager()
@@ -39,12 +45,54 @@ class Player:
     self.dodge_dir = pygame.Vector2(0, 1)
 
     self.is_guarding = False
+    self.is_shield_stance = False
     self.entry_pos = self.pos.copy()
     self.pit_fall_timer = 0.0
+
+    self.weapon_buff_mult = 1.0
+    self.weapon_buff_timer = 0.0
+    self.buffed_weapon_obj_id: int | None = None
+
+    self.statuses: dict[str, ActiveStatus] = {}
 
   @property
   def current_weapon(self) -> Weapon | None:
     return self.weapon_slots[self.active_slot]
+
+  def apply_status(
+      self,
+      status_type: str,
+      duration: float = 4.0,
+      power: float = 0.03,
+      rate: float = 0.02,
+      def_down: float = 0.15,
+      cd_mult: float = 1.2,
+      speed_mult: float = 0.65,
+      steps: list[float] | None = None,
+  ) -> tuple[bool, str]:
+    return _apply_status_effect(
+        self.statuses,
+        status_type,
+        duration=duration,
+        power=power,
+        rate=rate,
+        def_down=def_down,
+        cd_mult=cd_mult,
+        speed_mult=speed_mult,
+        steps=steps,
+    )
+
+  def update_statuses(self, dt: float) -> list[tuple[str, int]]:
+    if not self.statuses or self.hp <= 0:
+      return []
+    events = step_statuses(self.statuses, dt, self.max_hp, tick_interval=1.0)
+    dmg_events: list[tuple[str, int]] = []
+    for kind, dmg in events:
+      if self.hp <= 0:
+        break
+      self.hp = max(0, self.hp - dmg)
+      dmg_events.append((kind, dmg))
+    return dmg_events
 
   def _update_facing_dir(self, vec: pygame.Vector2):
     if vec.length_squared() == 0:
@@ -80,11 +128,19 @@ class Player:
     if not w:
       return
 
-    dmg = int((w.damage + self.base_atk) * self.next_attack_multiplier)
-    self.next_attack_multiplier = 1.0
+    mods = get_status_modifiers(self.statuses)
+    shock_cd_mult = mods["cooldown_mult"]
+
+    buff_active = (
+        self.weapon_buff_timer > 0
+        and self.buffed_weapon_obj_id is not None
+        and id(w) == self.buffed_weapon_obj_id
+    )
+    weapon_dmg = w.damage * (self.weapon_buff_mult if buff_active else 1.0)
+    dmg = int((weapon_dmg + self.base_atk) * self.next_attack_multiplier)
 
     if w.is_ranged:
-      self.attack_timer = w.cooldown
+      self.attack_timer = w.cooldown * shock_cd_mult
       self.attack_lock_timer = 0.14
       self.combo_step = 0
       self.combo_reset_timer = 0.0
@@ -96,12 +152,12 @@ class Player:
 
     if is_finisher:
       dmg = int(dmg * 1.6)
-      self.attack_timer = w.cooldown * 1.15
+      self.attack_timer = w.cooldown * 1.15 * shock_cd_mult
       self.attack_lock_timer = 0.20
       self.combo_step = 0
       self.combo_reset_timer = 0.0
     else:
-      self.attack_timer = w.cooldown * 0.85
+      self.attack_timer = w.cooldown * 0.85 * shock_cd_mult
       self.attack_lock_timer = 0.12
       self.combo_step = step + 1
       self.combo_reset_timer = 0.55
@@ -130,6 +186,11 @@ class Player:
     slashes.append(slash)
 
   def update(self, dt: float):
+    if self.weapon_buff_timer > 0:
+      self.weapon_buff_timer = max(0.0, self.weapon_buff_timer - dt)
+      if self.weapon_buff_timer <= 0:
+        self.weapon_buff_mult = 1.0
+        self.buffed_weapon_obj_id = None
     if self.attack_timer > 0:
       self.attack_timer -= dt
     if self.dodge_cooldown > 0:
@@ -141,8 +202,12 @@ class Player:
       if self.combo_reset_timer <= 0:
         self.combo_step = 0
 
+    mods = get_status_modifiers(self.statuses)
+    speed_mult = mods["speed_mult"]
+
     keys = pygame.key.get_pressed()
     self.is_guarding = keys[pygame.K_l] or keys[pygame.K_v]
+    self.is_shield_stance = bool(keys[pygame.K_v])
 
     if self.dodge_startup_timer > 0:
       self.dodge_startup_timer -= dt
@@ -150,7 +215,7 @@ class Player:
 
     if self.dodge_active_timer > 0:
       self.dodge_active_timer -= dt
-      dodge_speed = PLAYER_SPEED * 2.4
+      dodge_speed = PLAYER_SPEED * 2.4 * speed_mult
       self.pos += self.dodge_dir * dodge_speed * dt
       self.rect.center = (int(self.pos.x), int(self.pos.y))
       return
@@ -172,7 +237,7 @@ class Player:
       move = move.normalize()
       self.facing = move
       self._update_facing_dir(move)
-      speed = PLAYER_SPEED * (0.5 if self.is_guarding else 1.0)
+      speed = PLAYER_SPEED * (0.5 if self.is_guarding else 1.0) * speed_mult
       self.pos += move * speed * dt
       self.rect.center = (int(self.pos.x), int(self.pos.y))
 

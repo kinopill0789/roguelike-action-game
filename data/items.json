@@ -1,52 +1,167 @@
 [
   {
-    "id":"potion_small",
+    "id":"potion_s",
     "name":"回復ポーション",
     "category":"consumable",
     "rarity":"normal",
-    "texture":"assets\/items\/potion_s.png",
-    "value":40,
+    "texture":"assets\/images\/items\/potion_s.png",
+    "value":40.0,
     "effect_id":"heal_hp",
-    "description":"[P]キーで使用。HPを40回復する。"
+    "description":"[P]キーで使用。HPを40回復する。",
+    "enabled":"t"
   },
   {
-    "id":"potion_large",
+    "id":"potion_l",
     "name":"上級ポーション",
     "category":"consumable",
     "rarity":"rare",
-    "texture":"assets\/items\/potion_l.png",
-    "value":80,
+    "texture":"assets\/images\/items\/potion_l.png",
+    "value":80.0,
     "effect_id":"heal_hp",
-    "description":"[P]キーで使用。HPを80回復する。"
+    "description":"[P]キーで使用。HPを80回復する。",
+    "enabled":null
   },
   {
     "id":"bomb",
     "name":"携帯爆弾",
     "category":"consumable",
     "rarity":"normal",
-    "texture":"assets\/items\/bomb.png",
-    "value":45,
+    "texture":"assets\/images\/items\/bomb.png",
+    "value":45.0,
     "effect_id":"throw_bomb",
-    "description":"前方に爆弾を投げ、周囲の敵に45ダメージ。"
+    "description":"前方に爆弾を投げ、周囲の敵に45ダメージ。",
+    "enabled":"t"
   },
   {
-    "id":"power_charm",
-    "name":"戦士の護符",
+    "id":"stopwatch",
+    "name":"ストップウォッチ",
     "category":"charm",
-    "rarity":"rare",
-    "texture":"assets\/items\/charm_atk.png",
-    "value":5,
-    "effect_id":"passive_atk",
-    "description":"バッグに入れている間、攻撃力が5上昇する。"
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/stopwatch.png",
+    "value":1.5,
+    "effect_id":"passive_speed",
+    "description":"バッグに入れている間、移動速度が1.5倍上昇する。（重複可）",
+    "enabled":null
   },
   {
-    "id":"lucky_clover",
-    "name":"四葉のクローバー",
+    "id":"dumbbell",
+    "name":"ダンベル",
+    "category":"charm",
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/dumbbell.png",
+    "value":1.1,
+    "effect_id":"passive_atk",
+    "description":"バッグに入れている間、体力が少し減少するが、攻撃力が1.1倍上昇する。（重複可）",
+    "enabled":null
+  },
+  {
+    "id":"IIS_choker",
+    "name":"IISチョーカー",
+    "category":"charm",
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/dumbbell.png",
+    "value":1.1,
+    "effect_id":"passive_hp",
+    "description":"バッグに入れている間、体力が少し減少するが、体力が+20上昇する。（重複可）",
+    "enabled":null
+  },
+  {
+    "id":"oven",
+    "name":"オーブン",
+    "category":"consumable",
+    "rarity":"rare",
+    "texture":"assets\/images\/items\/oven.png",
+    "value":1.3,
+    "effect_id":"consumab_atk",
+    "description":"武器を加熱し、その武器の攻撃力を1分30秒の間1.3倍にする。",
+    "enabled":"t"
+  },
+  {
+    "id":"red_chart",
+    "name":"赤チャート",
     "category":"charm",
     "rarity":"legend",
-    "texture":"assets\/items\/clover.png",
-    "value":20,
-    "effect_id":"passive_crit",
-    "description":"バッグに入れている間、20%の確率で会心の一撃(1.5倍)。"
+    "texture":"assets\/images\/items\/red_chart.png",
+    "value":2.0,
+    "effect_id":"consumab_exp",
+    "description":"バッグに入れている間、獲得経験値量が2.0倍になる。",
+    "enabled":null
+  },
+  {
+    "id":"hp_up_card",
+    "name":"hpスキルカード",
+    "category":"consumable",
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/hp_up_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することで生命力強化のスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"atk_up_card",
+    "name":"atkスキルカード",
+    "category":"consumable",
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/atk_up_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することで筋力強化のスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"speed_up_card",
+    "name":"speedスキルカード",
+    "category":"consumable",
+    "rarity":"normal",
+    "texture":"assets\/images\/items\/speed_up_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することで俊足のスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"fireball_card",
+    "name":"fireballスキルカード",
+    "category":"consumable",
+    "rarity":"rare",
+    "texture":"assets\/images\/items\/fireball_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することでファイアボールのスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"spin_slash_card",
+    "name":"spinslashスキルカード",
+    "category":"consumable",
+    "rarity":"rare",
+    "texture":"assets\/images\/items\/spin_slash_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することで薙ぎ払いのスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"meteor_strike_card",
+    "name":"meteorスキルカード",
+    "category":"consumable",
+    "rarity":"legend",
+    "texture":"assets\/images\/items\/meteor_strike_card.png",
+    "value":1.0,
+    "effect_id":"skill_level",
+    "description":"このカードを使用することでメテオストライクのスキルを得る。すでに獲得済みの場合,スキルレベルを1上昇させる。",
+    "enabled":null
+  },
+  {
+    "id":"lucky_charm",
+    "name":"お守り",
+    "category":"charm",
+    "rarity":"legend",
+    "texture":"assets\/images\/items\/lucky_charm.png",
+    "value":1.0,
+    "effect_id":"resurrection",
+    "description":"バッグに入れている状態で、hpが0になる攻撃を受けても、1度だけHP1でとどまることができる。その後、このアイテムは消滅する。",
+    "enabled":null
   }
 ]

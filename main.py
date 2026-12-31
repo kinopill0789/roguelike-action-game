@@ -1,15 +1,22 @@
 import random
 import sys
 import pygame
+import time
 from src.settings import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS,
     WALL_THICKNESS, PLAYER_SIZE, DIRS, COLOR_BG, DEBUG_MODE
 )
 from src.world.floor_generator import FloorGenerator
 from src.world.room import SecretRoom
+from src.world.gimmicks import (
+    draw_room_gimmicks,
+    interact_wild_berry,
+    update_room_gimmicks,
+)
 from src.entities.player import Player
 from src.entities.enemy import load_enemies_data
 from src.combat.weapon import load_weapons, SlashEffect, Projectile
+from src.combat.status_effects import STATUS_COLORS
 from src.ui.levelup_popup import LevelUpPopup, load_skills_data
 from src.ui.inventory_map import InventoryMapUI
 from src.systems.encyclopedia import Encyclopedia
@@ -35,11 +42,14 @@ from src.ui.room_overlay import (
 )
 from src.systems.combat_step import (
     activate_active_skill,
+    draw_skill_effects,
     handle_player_pit_collision,
     update_enemies_and_drops,
     update_projectiles,
+    update_skill_effects,
     update_slashes,
 )
+
 
 _SOUND = SoundManager()
 _ASSETS = AssetManager()
@@ -112,6 +122,7 @@ def main():
   hp_flash_timer = 0.0
 
   particles: list[Particle] = []
+  bomb_rings: list[dict] = []
   boss_defeat_timer = 0.0
   projectiles: list[Projectile] = []
   exp_to_next = 30
@@ -131,6 +142,7 @@ def main():
     nonlocal slashes, projectiles, exp_to_next, player_hit_inv, toast_msg, toast_timer
     nonlocal transitioning, trans_timer, next_room, gameover_fade, ending_fade
     nonlocal display_hp, last_hp, hp_flash_timer, particles, boss_defeat_timer
+    nonlocal bomb_rings
 
     player_name = config.get("name", "冒険者")
     difficulty = config.get("difficulty", "normal")
@@ -172,6 +184,7 @@ def main():
     last_hp = player.hp
     hp_flash_timer = 0.0
     particles = []
+    bomb_rings = []
     boss_defeat_timer = 0.0
 
   def go_next_floor():
@@ -206,8 +219,75 @@ def main():
     )
     game_state = "result"
 
+  def grant_or_upgrade_skill(skill: dict) -> str:
+    nonlocal active_skill_idx
+    sid = skill.get("id", "")
+    name = skill.get("name", sid or "スキル")
+    skill_levels = getattr(inv_ui, "skill_levels", None)
+    if skill_levels is None:
+      skill_levels = {}
+      setattr(inv_ui, "skill_levels", skill_levels)
+
+    prev_lv = skill_levels.get(sid, 0)
+    new_lv = prev_lv + 1
+    skill_levels[sid] = new_lv
+
+    apply_skill(player, skill)
+    encyclopedia.unlock("skills", sid)
+
+    if prev_lv == 0:
+      acquired_skills.append(name)
+      if skill.get("category") == "active":
+        if not any(s.get("id") == sid for s in active_skills):
+          active_skills.append(skill)
+          active_skill_idx = len(active_skills) - 1
+          return f"スキル習得：{name}（Tabで切替）"
+      return f"スキル習得：{name}"
+    return f"スキル強化：{name} Lv.{new_lv}"
+
+  def jump_to_floor(target_floor: int):
+    nonlocal current_floor, generator, rooms, current_room
+    nonlocal slashes, projectiles, toast_msg, toast_timer, transitioning, next_room
+
+    target = max(1, min(MAX_FLOOR, int(target_floor)))
+    current_floor = target
+    generator = FloorGenerator(floor_num=current_floor)
+    rooms, current_room = generator.generate()
+
+    player.pos.update(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+    player.rect.center = (int(player.pos.x), int(player.pos.y))
+    player.entry_pos = player.pos.copy()
+    player.pit_fall_timer = 0.0
+
+    slashes.clear()
+    projectiles.clear()
+    transitioning = False
+    next_room = None
+    _SOUND.play_bgm(f"floor_{current_floor}f")
+
+    toast_msg = f"第{current_floor}層に到着した！"
+    toast_timer = 2.5
   while True:
     dt = clock.tick(FPS) / 1000.0
+
+    frame_t0 = time.perf_counter()
+    last_stage = "init"
+    try:
+      last_stage = "player_update"
+      # 既存の player.update(...)
+      last_stage = "gimmicks"
+      # 既存の update_room_gimmicks(...)
+      last_stage = "enemies_and_drops"
+      # 既存の update_enemies_and_drops(...)
+      last_stage = "draw"
+      # 既存の描画〜flip()
+    except Exception:
+      print(f"[FREEZE/ERR] stage={last_stage} dt={dt:.4f}")
+      raise
+    elapsed = time.perf_counter() - frame_t0
+    if elapsed > 0.25 or dt > 0.25:
+      print(
+          f"[SLOW_FRAME] stage={last_stage} elapsed={elapsed:.3f}s dt={dt:.3f}s")
 
     if game_state == "title":
       for event in pygame.event.get():
@@ -323,15 +403,8 @@ def main():
       if levelup_popup.active:
         chosen = levelup_popup.handle_event(event)
         if chosen:
-          apply_skill(player, chosen)
-          acquired_skills.append(chosen.get(
-              "name", chosen.get("id", "スキル")))
-          encyclopedia.unlock("skills", chosen.get("id", ""))
-          if chosen.get("category") == "active":
-            if not any(s.get("id") == chosen.get("id") for s in active_skills):
-              active_skills.append(chosen)
-              toast_msg = f"スキル習得：{chosen.get('name', '')}（Tabで切替）"
-              toast_timer = 2.0
+          toast_msg = grant_or_upgrade_skill(chosen)
+          toast_timer = 2.0
         continue
 
       if chest_ui.active:
@@ -344,16 +417,79 @@ def main():
 
       if inv_ui.active:
         inv_ui.handle_event(event, player)
+        pending_events = getattr(inv_ui, "pending_use_events", None)
+        if pending_events:
+          while pending_events:
+            ev = pending_events.pop(0)
+            kind = ev.get("kind")
+            if kind == "skill_card":
+              sid = ev.get("skill_id", "")
+              sk = next((s for s in skills_data if s.get("id") == sid), None)
+              if sk:
+                toast_msg = grant_or_upgrade_skill(sk)
+                toast_timer = 2.0
+                inv_ui.active = False
+              else:
+                toast_msg = f"未発見カード: {sid}"
+                toast_timer = 2.0
+            elif kind == "bomb":
+              dmg = int(ev.get("damage", 45))
+              radius = 220.0
+              hit_count = 0
+              for e in current_room.enemies:
+                if e.is_alive and e.pos.distance_to(player.pos) <= radius:
+                  e.take_damage(dmg)
+                  damage_texts.append(DamageText(
+                      e.pos.x, e.rect.top - 6, f"{dmg}!", (255, 140, 60)))
+                  hit_count += 1
+              bomb_rings.append({
+                  "pos": player.pos.copy(),
+                  "radius": radius,
+                  "timer": 0.35,
+                  "max_timer": 0.35,
+              })
+              toast_msg = f"携帯爆弾を投げた！（{hit_count}体に{dmg}ダメ）"
+              toast_timer = 2.0
+              inv_ui.active = False
+            elif kind == "weapon_buff":
+              w = player.current_weapon
+              if not w:
+                toast_msg = "加熱できる武器を装備していない！"
+                toast_timer = 1.6
+              else:
+                mult = float(ev.get("mult", 1.3))
+                duration = float(ev.get("duration", 90.0))
+                player.weapon_buff_mult = mult
+                player.weapon_buff_timer = duration
+                player.buffed_weapon_obj_id = id(w)
+                toast_msg = f"{w.name}が加熱された！（攻撃{mult:.1f}倍 / {int(duration)}秒）"
+                toast_timer = 2.2
+                inv_ui.active = False
         continue
 
       if event.type == pygame.KEYDOWN and not transitioning:
         if event.key == pygame.K_r:
+          current_floor = 1
+          generator = FloorGenerator(floor_num=current_floor)
           rooms, current_room = generator.generate()
           player.pos.update(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
           player.rect.center = (int(player.pos.x), int(player.pos.y))
           player.entry_pos = player.pos.copy()
+          player.pit_fall_timer = 0.0
           slashes.clear()
           projectiles.clear()
+          _SOUND.play_bgm(f"floor_{current_floor}f")
+          toast_msg = "第1層からリセットした！"
+          toast_timer = 1.8
+        elif event.key == pygame.K_F2:
+          jump_to_floor(2)
+        elif event.key == pygame.K_F3:
+          jump_to_floor(3)
+        elif event.key == pygame.K_F6:
+          debug_mode = not debug_mode
+          toast_msg = f"デバッグモード：{'ON' if debug_mode else 'OFF'}"
+          toast_timer = 1.5
+          player.pos.update(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
         elif event.key == pygame.K_q:
           player.switch_weapon()
         elif event.key == pygame.K_TAB and active_skills:
@@ -367,6 +503,7 @@ def main():
           if skill_cooldowns.get(sid, 0.0) <= 0:
             cd_val = float(cur_sk.get("cooldown", 3.0))
             skill_cooldowns[sid] = cd_val
+            skill_levels = getattr(inv_ui, "skill_levels", None)
             toast_msg = activate_active_skill(
                 cur_sk,
                 player,
@@ -374,6 +511,7 @@ def main():
                 projectiles,
                 damage_texts,
                 show_damage_numbers,
+                skill_levels=skill_levels,
             )
             toast_timer = 1.2
           else:
@@ -385,10 +523,6 @@ def main():
         elif event.key == pygame.K_n:
           show_damage_numbers = not show_damage_numbers
           toast_msg = f"ダメージ数値：{'ON' if show_damage_numbers else 'OFF'}"
-          toast_timer = 1.5
-        elif event.key == pygame.K_F3:
-          debug_mode = not debug_mode
-          toast_msg = f"デバッグモード：{'ON' if debug_mode else 'OFF'}"
           toast_timer = 1.5
         elif event.key in (pygame.K_e, pygame.K_f):
           res = open_or_interact_room(
@@ -410,6 +544,11 @@ def main():
           elif res:
             toast_msg = res
             toast_timer = 2.0
+          else:
+            berry_msg = interact_wild_berry(current_room, player)
+            if berry_msg:
+              toast_msg = berry_msg
+              toast_timer = 2.2
         elif event.key in (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_k):
           player.start_dodge()
           _SOUND.play_se("dodge")
@@ -420,8 +559,10 @@ def main():
     if levelup_popup.active:
       screen.fill(COLOR_BG)
       current_room.draw(screen, floor_num=current_floor)
+      draw_room_gimmicks(screen, current_room, _ASSETS)
       for e in current_room.enemies:
         e.draw(screen)
+
       player.draw(screen)
       levelup_popup.draw(screen)
       pygame.display.flip()
@@ -430,6 +571,7 @@ def main():
     if inv_ui.active:
       screen.fill(COLOR_BG)
       current_room.draw(screen, floor_num=current_floor)
+      draw_room_gimmicks(screen, current_room, _ASSETS)
       for e in current_room.enemies:
         e.draw(screen)
       player.draw(screen)
@@ -441,6 +583,7 @@ def main():
     if chest_ui.active:
       screen.fill(COLOR_BG)
       current_room.draw(screen, floor_num=current_floor)
+      draw_room_gimmicks(screen, current_room, _ASSETS)
       for e in current_room.enemies:
         e.draw(screen)
       player.draw(screen)
@@ -456,8 +599,12 @@ def main():
       screen.fill(COLOR_BG)
       current_room.draw(screen, -dx * SCREEN_WIDTH *
                         t, -dy * SCREEN_HEIGHT * t, floor_num=current_floor)
+      draw_room_gimmicks(screen, current_room, _ASSETS,
+                         -dx * SCREEN_WIDTH * t, -dy * SCREEN_HEIGHT * t)
       next_room.draw(screen, dx * SCREEN_WIDTH * (1 - t),
                      dy * SCREEN_HEIGHT * (1 - t), floor_num=current_floor)
+      draw_room_gimmicks(screen, next_room, _ASSETS,
+                         dx * SCREEN_WIDTH * (1 - t), dy * SCREEN_HEIGHT * (1 - t))
 
       if t >= 1.0:
         current_room = next_room
@@ -489,6 +636,23 @@ def main():
         player.pit_fall_timer = 0.0
     else:
       player.update(dt_sim)
+      for st_key, st_dmg in player.update_statuses(dt_sim):
+        if show_damage_numbers:
+          damage_texts.append(
+              DamageText(player.pos.x, player.rect.top - 14,
+                         f"{st_dmg}", STATUS_COLORS.get(st_key, (255, 120, 120)))
+          )
+
+      g_toast, g_timer = update_room_gimmicks(
+          current_room, player, inv_ui, dt_sim, _SOUND
+      )
+
+      sk_toast, sk_timer = update_skill_effects(
+          dt_sim, player, current_room.enemies, _SOUND, damage_texts, show_damage_numbers
+      )
+      if sk_toast:
+        toast_msg = sk_toast
+        toast_timer = sk_timer
 
       keys = pygame.key.get_pressed()
       moving = any(keys[k] for k in (
@@ -533,6 +697,7 @@ def main():
           show_damage_numbers,
           ENABLE_HITSTOP,
           HITSTOP_DURATION,
+          player=player
       )
       if s_stop or p_stop:
         hitstop_timer = max(hitstop_timer, s_stop, p_stop)
@@ -558,6 +723,7 @@ def main():
           exp_to_next,
           player_hit_inv,
           levelup_popup,
+          inv_ui=inv_ui,
       )
       if boss_defeat_add:
         boss_defeat_timer = boss_defeat_add
@@ -583,9 +749,15 @@ def main():
             toast_timer = 3.5
 
       if player.hp <= 0:
-        gameover_fade = 0.0
-        game_state = "gameover_wait"
-        continue
+        if inv_ui.consume_resurrection_charm():
+          player.hp = 1
+          player_hit_inv = max(player_hit_inv, 1.0)
+          toast_msg = "お守りが砕け、HP1で踏みとどまった！"
+          toast_timer = 2.5
+        else:
+          gameover_fade = 0.0
+          game_state = "gameover_wait"
+          continue
 
       hit_door = None
       if not current_room.enemies:
@@ -606,6 +778,7 @@ def main():
       theme = FLOOR_THEMES.get(current_floor, FLOOR_THEMES[1])
       screen.fill(theme["wall"])
       current_room.draw(screen, floor_num=current_floor)
+      draw_room_gimmicks(screen, current_room, _ASSETS)
 
       if debug_mode:
         tint = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -628,12 +801,28 @@ def main():
         e.draw(screen)
       for s in slashes:
         s.draw(screen)
+
       for p in projectiles:
         p.draw(screen)
+      draw_skill_effects(screen)
       player.draw(screen)
 
       for pt in particles:
         pt.draw(screen)
+      for ring in bomb_rings[:]:
+        ring["timer"] -= dt
+        if ring["timer"] <= 0:
+          bomb_rings.remove(ring)
+          continue
+        ratio = ring["timer"] / ring["max_timer"]
+        cur_r = int(ring["radius"] * (1.0 - 0.25 * (1.0 - ratio)))
+        alpha = int(220 * ratio)
+        surf = pygame.Surface((cur_r * 2 + 8, cur_r * 2 + 8), pygame.SRCALPHA)
+        center = (cur_r + 4, cur_r + 4)
+        pygame.draw.circle(surf, (255, 140, 50, alpha // 3), center, cur_r)
+        pygame.draw.circle(surf, (255, 210, 90, alpha), center, cur_r, width=4)
+        screen.blit(
+            surf, (int(ring["pos"].x - center[0]), int(ring["pos"].y - center[1])))
 
       if show_damage_numbers:
         for t in damage_texts:

@@ -3,40 +3,77 @@
     "id":"traveler_clothes",
     "name":"旅人の服",
     "rarity":"normal",
-    "texture":"assets\/armors\/clothes.png",
+    "texture":"assets\/images\/armors\/clothes.png",
     "defense":1,
     "max_hp_bonus":0,
     "effect_id":"none",
-    "description":"動きやすい普通の服。防御力はほぼない。"
+    "description":"動きやすい普通の服。防御力はほぼない。",
+    "enabled":"t"
   },
   {
     "id":"leather_armor",
     "name":"革の鎧",
     "rarity":"normal",
-    "texture":"assets\/armors\/leather.png",
+    "texture":"assets\/images\/armors\/leather.png",
     "defense":3,
     "max_hp_bonus":15,
     "effect_id":"none",
-    "description":"軽くて丈夫な革製の鎧。最大HPが少し上がる"
+    "description":"軽くて丈夫な革製の鎧。最大HPが少し上がる",
+    "enabled":"t"
   },
   {
     "id":"chain_mail",
     "name":"鎖帷子",
     "rarity":"rare",
-    "texture":"assets\/armors\/chain.png",
+    "texture":"assets\/images\/armors\/chain.png",
     "defense":5,
     "max_hp_bonus":30,
     "effect_id":"none",
-    "description":"金属の輪を編んだ防具。物理攻撃を少し防ぐ。"
+    "description":"金属の輪を編んだ防具。物理攻撃を少し防ぐ。",
+    "enabled":"t"
   },
   {
     "id":"dragon_scale",
     "name":"竜鱗の鎧",
     "rarity":"legend",
-    "texture":"assets\/armors\/dragon.png",
+    "texture":"assets\/images\/armors\/dragon.png",
     "defense":8,
     "max_hp_bonus":50,
     "effect_id":"thorns_damage",
-    "description":"伝説の竜の鱗で作られた鎧。被弾時に敵へ反撃ダメージ。"
+    "description":"伝説の竜の鱗で作られた鎧。被弾時に敵へ反撃ダメージ。",
+    "enabled":"t"
+  },
+  {
+    "id":"super_cushion",
+    "name":"超クッション",
+    "rarity":"legend",
+    "texture":"assets\/images\/armors\/cushion.png",
+    "defense":30,
+    "max_hp_bonus":100,
+    "effect_id":"absorb",
+    "description":"衝撃吸収力がとても高いクッション。しかし、あまりに吸収性能が高いせいで、こちら側の攻撃も弱くなってしまう。",
+    "enabled":"t"
+  },
+  {
+    "id":"mirror_shield",
+    "name":"鏡の盾",
+    "rarity":"rare",
+    "texture":"assets\/images\/armors\/shield.png",
+    "defense":0,
+    "max_hp_bonus":0,
+    "effect_id":"one_shield",
+    "description":"盾を構えている間、一度だけどんな攻撃を受けても0ダメージにすることができるが、一度攻撃を防いだら消えてしまう。（Vキーで盾を構える）",
+    "enabled":"t"
+  },
+  {
+    "id":"safety_shoes",
+    "name":"安全靴",
+    "rarity":"rare",
+    "texture":"assets\/images\/armors\/shoes.png",
+    "defense":1,
+    "max_hp_bonus":10,
+    "effect_id":"feet_protect",
+    "description":"どんなに足場が危険でもこれさえあれば安全な靴。地形ダメージをすべて無効化できる。",
+    "enabled":"t"
   }
 ]

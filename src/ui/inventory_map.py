@@ -13,8 +13,36 @@ ROOM_ICONS = {
     "empty": "",
 }
 
+CARD_TO_SKILL_ID = {
+    "hp_up_card": "hp_up",
+    "atk_up_card": "atk_up",
+    "speed_up_card": "speed_up",
+    "fireball_card": "fireball",
+    "spin_slash_card": "spin_slash",
+    "meteor_strike_card": "meteor_strike",
+}
 
 class InventoryMapUI:
+  def _resolve_card_skill_id(self, item: dict) -> str:
+    item_id = item.get("id", "")
+    if item_id in CARD_TO_SKILL_ID:
+      return CARD_TO_SKILL_ID[item_id]
+    if item_id.endswith("_card"):
+      return item_id[:-5]
+    return ""
+
+  def consume_selected_skill_card(self) -> str:
+    if self.cursor_sec != 1:
+      return ""
+    item = self.backpack[self.cursor_r][self.cursor_c]
+    if not item or item.get("effect_id") != "skill_level":
+      return ""
+    sid = self._resolve_card_skill_id(item)
+    if not sid:
+      return ""
+    self.backpack[self.cursor_r][self.cursor_c] = None
+    return sid
+
   def __init__(self):
     self.active = False
     self.font_title = pygame.font.SysFont("meiryo", 26, bold=True)
@@ -26,13 +54,24 @@ class InventoryMapUI:
     self.cursor_c = 0
 
     self.held_item: dict | None = None
-    self.armor_slot: dict | None = {"name": "革の鎧", "type": "armor"}
+    self.armor_slot: dict | None = {
+        "id": "safety_shoes",
+        "name": "安全靴",
+        "type": "armor",
+        "effect_id": "feet_protect",
+    }
     self.backpack: list[list[dict | None]] = [
         [None for _ in range(3)] for _ in range(3)]
     self.backpack[1][2] = {"name": "回復薬", "type": "item", "id": "potion"}
 
     self.status_msg = ""
     self.status_timer = 0.0
+
+    self.pending_use_events: list[dict] = []
+    self.status_msg = ""
+    self.status_timer = 0.0
+    self.skill_levels: dict[str, int] = {}
+    self.pending_use_events: list[dict] = []
 
   def toggle(self, player):
     self.active = not self.active
@@ -69,6 +108,33 @@ class InventoryMapUI:
           count += 1
     return count
 
+  def consume_resurrection_charm(self) -> bool:
+    for r in range(3):
+      for c in range(3):
+        item = self.backpack[r][c]
+        if item and (
+            item.get("effect_id") == "resurrection"
+            or item.get("id") == "lucky_charm"
+        ):
+          self.backpack[r][c] = None
+          return True
+    return False
+
+  def has_one_shield(self) -> bool:
+    armor = self.armor_slot
+    if not armor:
+      return False
+    return (
+        armor.get("effect_id") == "one_shield"
+        or armor.get("id") == "mirror_shield"
+    )
+
+  def consume_one_shield(self) -> bool:
+    if self.has_one_shield():
+      self.armor_slot = None
+      return True
+    return False
+
   def use_potion_shortcut(self, player) -> str:
     if player.hp >= player.max_hp:
       return "HPはすでに満タンだ！"
@@ -88,7 +154,12 @@ class InventoryMapUI:
     item = self.backpack[self.cursor_r][self.cursor_c]
     if not item:
       return
-    if item.get("id") == "potion" or item.get("name") == "回復薬":
+
+    item_id = item.get("id", "")
+    effect_id = item.get("effect_id", "")
+
+    # 1. 既存の回復薬
+    if item_id == "potion" or item.get("name") == "回復薬":
       if player.hp >= player.max_hp:
         self.status_msg = "HPはすでに満タンだ！"
         self.status_timer = 1.5
@@ -98,6 +169,52 @@ class InventoryMapUI:
       self.backpack[self.cursor_r][self.cursor_c] = None
       self.status_msg = f"回復薬を使った！ HP +{heal}"
       self.status_timer = 1.5
+      return
+
+    # 2. items.json の回復ポーション（potion_s / potion_l）
+    if effect_id == "heal_hp":
+      if player.hp >= player.max_hp:
+        self.status_msg = "HPはすでに満タンだ！"
+        self.status_timer = 1.5
+        return
+      heal = max(1, int(float(item.get("value", 40))))
+      player.hp = min(player.max_hp, player.hp + heal)
+      self.backpack[self.cursor_r][self.cursor_c] = None
+      self.status_msg = f"{item.get('name', 'ポーション')}を使った！ HP +{heal}"
+      self.status_timer = 1.5
+      return
+
+    # 3. スキルカード（main.py 側でスキル習得/強化＋インベントリを閉じる）
+    if effect_id == "skill_level":
+      sid = self._resolve_card_skill_id(item)
+      if not sid:
+        self.status_msg = "対応するスキルが見つからない！"
+        self.status_timer = 1.5
+        return
+      self.backpack[self.cursor_r][self.cursor_c] = None
+      self.pending_use_events.append({"kind": "skill_card", "skill_id": sid})
+      return
+
+    # 4. 携帯爆弾（main.py 側で敵へ範囲ダメージ＋インベントリを閉じる）
+    if effect_id == "throw_bomb" or item_id == "bomb":
+      dmg = max(1, int(float(item.get("value", 45))))
+      self.backpack[self.cursor_r][self.cursor_c] = None
+      self.pending_use_events.append({"kind": "bomb", "damage": dmg})
+      return
+
+    if effect_id == "consumab_atk" or item_id == "oven":
+      mult = float(item.get("value", 1.3))
+      self.backpack[self.cursor_r][self.cursor_c] = None
+      self.pending_use_events.append({
+          "kind": "weapon_buff",
+          "mult": mult,
+          "duration": 90.0,
+          "name": item.get("name", "オーブン"),
+      })
+      return
+
+    self.status_msg = f"{item.get('name', 'アイテム')} はここでは使えない"
+    self.status_timer = 1.5
 
   def _get_slot_rect(self, sec: int, r: int, c: int) -> pygame.Rect:
     panel_x = 90
