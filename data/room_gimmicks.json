@@ -130,7 +130,7 @@
     "status_rate":0.02,
     "shoes_immune":false,
     "texture":"tiles\/berry.png",
-    "enable":null
+    "enable":"t"
   },
   {
     "id":"tesla_coil",

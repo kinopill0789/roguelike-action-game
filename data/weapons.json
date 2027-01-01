@@ -3,7 +3,7 @@
     "id":"short_sword",
     "name":"短剣",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/short_sword.png",
+    "texture":"weapons\/short_sword.png",
     "damage":12,
     "cooldown":0.3,
     "range":64,
@@ -17,7 +17,7 @@
     "id":"big_sword",
     "name":"大剣",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/big_sword.png",
+    "texture":"weapons\/big_sword.png",
     "damage":28,
     "cooldown":0.7,
     "range":96,
@@ -31,7 +31,7 @@
     "id":"gauntlet",
     "name":"籠手",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/gauntlet.png",
+    "texture":"weapons\/gauntlet.png",
     "damage":10,
     "cooldown":0.15,
     "range":40,
@@ -45,7 +45,7 @@
     "id":"magic_wand",
     "name":"見習いの杖",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/magic_wand.png",
+    "texture":"weapons\/magic_wand.png",
     "damage":25,
     "cooldown":0.5,
     "range":450,
@@ -59,7 +59,7 @@
     "id":"bow_and_allow",
     "name":"弓矢",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/magic_wand.png",
+    "texture":"weapons\/magic_wand.png",
     "damage":20,
     "cooldown":0.8,
     "range":1000,
@@ -73,7 +73,7 @@
     "id":"camera",
     "name":"カメラ",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/magic_wand.png",
+    "texture":"weapons\/magic_wand.png",
     "damage":20,
     "cooldown":3.0,
     "range":500,
@@ -81,13 +81,13 @@
     "dodge_duration":0.2,
     "effect_id":"shutter_flash",
     "description":"強力なフラッシュを焚けるカメラ",
-    "enabled":null
+    "enabled":"t"
   },
   {
     "id":"frying_pan",
     "name":"フライパン",
     "rarity":"rare",
-    "texture":"assets\/images\/weapons\/magic_wand.png",
+    "texture":"weapons\/magic_wand.png",
     "damage":12,
     "cooldown":0.5,
     "range":64,
@@ -95,6 +95,6 @@
     "dodge_duration":0.25,
     "effect_id":"iron_guard",
     "description":"面の中心がへこんでいるフライパン",
-    "enabled":null
+    "enabled":"t"
   }
 ]

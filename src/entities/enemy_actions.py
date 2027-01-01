@@ -1,4 +1,5 @@
 import math
+import random
 from typing import TYPE_CHECKING
 import pygame
 from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
@@ -6,6 +7,12 @@ from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
 if TYPE_CHECKING:
   from src.entities.enemy import Enemy
 
+GAS_STATUS_POOL = ("burn", "poison", "frostbite", "shock")
+GAS_CAN_LABELS = {
+    "burn": "火傷缶",
+    "poison": "毒缶",
+    "shock": "KANDEN缶",
+}
 
 class EnemyProjectile:
 
@@ -182,12 +189,12 @@ def _action_giar_shot(enemy: "Enemy", player_pos: pygame.Vector2):
       )
   )
 
+
 def _action_punch(enemy: "Enemy", player_pos: pygame.Vector2):
   diff = player_pos - enemy.pos
   direction = (
       diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
   )
-  # 自分より少し手前（約52px先）に円形の拳判定を落とす
   offset = min(56.0, max(36.0, enemy.rect.width * 1.15))
   hit_pos = enemy.pos + direction * offset
   dmg = max(1, int(round(enemy.atk * 1.2)))
@@ -199,6 +206,7 @@ def _action_punch(enemy: "Enemy", player_pos: pygame.Vector2):
       "duration": 0.22,
       "has_hit": False,
   })
+
 
 def _action_air_slash(enemy: "Enemy", player_pos: pygame.Vector2):
   diff = player_pos - enemy.pos
@@ -216,17 +224,27 @@ def _action_air_slash(enemy: "Enemy", player_pos: pygame.Vector2):
       "dir": direction,
   })
 
-def _action_water_laser(enemy: "Enemy", player_pos: pygame.Vector2):
-  diff = player_pos - enemy.pos
-  direction = (
-      diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
-  )
+
+def _action_water_laser(
+    enemy: "Enemy",
+    player_pos: pygame.Vector2,
+    locked_dir: pygame.Vector2 | None = None,
+):
+  if locked_dir is not None and locked_dir.length_squared() > 1e-6:
+    direction = pygame.Vector2(locked_dir).normalize()
+  else:
+    diff = player_pos - enemy.pos
+    direction = (
+        diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
+    )
+  origin = pygame.Vector2(enemy.pos)
   length = 440.0
   dmg = max(1, int(round(enemy.atk * 0.95)))
   enemy.beam_effects.append({
       "dir": direction,
-      "start": pygame.Vector2(enemy.pos),
-      "end": pygame.Vector2(enemy.pos) + direction * length,
+      "origin": origin,
+      "start": origin.copy(),
+      "end": origin + direction * length,
       "length": length,
       "width": 20.0,
       "damage": dmg,
@@ -240,8 +258,87 @@ def _action_water_laser(enemy: "Enemy", player_pos: pygame.Vector2):
       "core_color": (220, 250, 255),
   })
 
+
+def _action_gas_charge(enemy: "Enemy", player_pos: pygame.Vector2):
+  chosen_status = random.choice(GAS_STATUS_POOL)
+  diff = player_pos - enemy.pos
+  direction = (
+      diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
+  )
+  enemy.gas_charge = {
+      "status_id": chosen_status,
+      "dir": direction,
+      "aim_pos": pygame.Vector2(player_pos),
+      "timer": 1.2,
+      "duration": 1.2,
+  }
+
+
+def _action_gas_bress(enemy: "Enemy", player_pos: pygame.Vector2):
+  charge = getattr(enemy, "_last_gas_charge", None)
+  status_id = "poison"
+  direction = None
+  if isinstance(enemy.gas_charge, dict):
+    status_id = enemy.gas_charge.get("status_id", status_id)
+    direction = enemy.gas_charge.get("dir")
+  elif isinstance(charge, dict):
+    status_id = charge.get("status_id", status_id)
+    direction = charge.get("dir")
+
+  if direction is None or pygame.Vector2(direction).length_squared() <= 1e-6:
+    diff = player_pos - enemy.pos
+    direction = (
+        diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
+    )
+  else:
+    direction = pygame.Vector2(direction).normalize()
+
+  dmg = max(1, int(round(enemy.atk * 0.65)))
+  enemy.gas_zones.append({
+      "shape": "cone",
+      "origin": pygame.Vector2(enemy.pos),
+      "dir": direction,
+      "range": 250.0,
+      "spread_deg": 68.0,
+      "cos_half_angle": 0.80,
+      "damage": dmg,
+      "timer": 0.55,
+      "duration": 0.55,
+      "tick_cd": 0.0,
+      "tick_interval": 0.25,
+      "tick_damage": True,
+      "status_id": status_id,
+      "status_duration": 3.5,
+      "status_power": 0.03,
+  })
+
+
+def _action_gas_cloud(enemy: "Enemy", player_pos: pygame.Vector2):
+  diff = player_pos - enemy.pos
+  direction = (
+      diff.normalize() if diff.length_squared() > 1e-6 else pygame.Vector2(1, 0)
+  )
+  center = pygame.Vector2(enemy.pos) + direction * 70.0
+  dmg = max(1, int(round(enemy.atk * 0.35)))
+  enemy.gas_zones.append({
+      "pos": center,
+      "origin": center,
+      "radius": 92.0,
+      "damage": dmg,
+      "timer": 3.2,
+      "duration": 3.2,
+      "tick_cd": 0.0,
+      "tick_interval": 0.65,
+      "status_id": "poison",
+      "status_duration": 3.0,
+      "status_power": 0.02,
+      "color": (125, 210, 90),
+  })
+
+
 def _action_debug(enemy: "Enemy", player_pos: pygame.Vector2):
   setattr(enemy, "debug_toast", f"[DBG] {enemy.name}({enemy.id}) 技発動")
+
 
 SPECIAL_ACTIONS = {
     "shockwave": _action_shockwave,
@@ -251,4 +348,10 @@ SPECIAL_ACTIONS = {
     "debug": _action_debug,
     "giar_shot": _action_giar_shot,
     "water_laser": _action_water_laser,
+    "punch": _action_punch,
+    "air_slash": _action_air_slash,
+    "gas_charge": _action_gas_charge,
+    "gas_bress": _action_gas_bress,
+    "gas_cloud": _action_gas_cloud,
+    "poison_gas": _action_gas_cloud,
 }

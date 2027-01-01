@@ -1,0 +1,222 @@
+﻿=== C:\Users\kinop\made in me作品\roguelike_game\src\settings.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\__init__.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\combat\effects.py ===
+from typing import Callable
+def register_effect(effect_id: str):
+def trigger_effect(effect_id: str, player, context=None):
+def on_gauntlet_dodge(player, context=None):
+=== C:\Users\kinop\made in me作品\roguelike_game\src\combat\status_effects.py ===
+from dataclasses import dataclass, field
+import math
+import random
+def _to_float(value, default: float = 0.0) -> float:
+def parse_immune_statuses(raw) -> set[str]:
+class ActiveStatus:
+def poison_ratio_for_step(status: ActiveStatus) -> float:
+def apply_status(
+def get_status_modifiers(statuses: dict[str, ActiveStatus]) -> dict[str, float]:
+def step_statuses(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\combat\weapon.py ===
+import json
+import os
+import pygame
+class Weapon:
+class SlashEffect:
+class Projectile:
+def load_weapons(json_path: str = "data/weapons.json") -> dict[str, Weapon]:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\combat\__init__.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\entities\enemy.py ===
+import json
+import math
+import os
+import pygame
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
+from src.systems.asset_manager import AssetManager
+from src.entities.enemy_actions import (
+from src.combat.status_effects import (
+def _normalize_action_name(val) -> str | None:
+def _parse_actions(data: dict) -> list[str]:
+def _safe_int(val, default: int) -> int:
+def _safe_float(val, default: float) -> float:
+def _to_bool(val, default: bool = False) -> bool:
+class Enemy:
+def load_enemies_data(json_path: str = "data/enemies.json") -> list[dict]:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\entities\enemy_actions.py ===
+import math
+from typing import TYPE_CHECKING
+import pygame
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
+class EnemyProjectile:
+class Shockwave:
+def _action_shockwave(enemy: "Enemy", _player_pos: pygame.Vector2):
+def _action_radial_shot(enemy: "Enemy", _player_pos: pygame.Vector2):
+def _action_aimed_shot(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_poison_shot(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_giar_shot(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_punch(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_air_slash(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_water_laser(enemy: "Enemy", player_pos: pygame.Vector2):
+def _action_debug(enemy: "Enemy", player_pos: pygame.Vector2):
+=== C:\Users\kinop\made in me作品\roguelike_game\src\entities\player.py ===
+import pygame
+from src.settings import (
+from src.combat.weapon import Weapon, SlashEffect, Projectile
+from src.combat.effects import trigger_effect
+from src.combat.status_effects import (
+from src.systems.asset_manager import AssetManager
+class Player:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\entities\__init__.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\asset_manager.py ===
+import os
+import pygame
+class AssetManager:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\combat_step.py ===
+import math
+import random
+import pygame
+import random
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from src.systems.encyclopedia import Encyclopedia
+from src.systems.room_combat import resolve_obstacles
+from src.ui.effects import DamageText, Particle
+from src.combat.status_effects import EFFECT_TO_STATUS, STATUS_COLORS
+from src.ui.effects import DamageText
+def _enemy_in_shape(
+def _damage_enemies_in_area(
+def _to_int(val, default: int = 0) -> int:
+def _to_float(val, default: float = 0.0) -> float:
+def _norm_dir(vec) -> pygame.Vector2:
+def _ray_length_to_wall(origin: pygame.Vector2, direction: pygame.Vector2, wall_thickness: int = 48) -> float:
+def _segment_circle_hit(p0: pygame.Vector2, p1: pygame.Vector2, center: pygame.Vector2, radius: float) -> bool:
+def activate_active_skill(
+def update_skill_effects(
+def draw_skill_effects(surface: pygame.Surface):
+def update_slashes(
+def update_projectiles(
+def _apply_player_damage(
+def update_enemies_and_drops(
+def handle_player_pit_collision(
+def apply_skill_statuses_on_hit(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\encyclopedia.py ===
+import json
+import os
+class Encyclopedia:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\encyclopedia_diff.py ===
+from src.systems.encyclopedia import Encyclopedia
+def snapshot_encyclopedia(encyclopedia: Encyclopedia) -> dict[str, set[str]]:
+def diff_encyclopedia(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\room_combat.py ===
+import json
+import os
+import random
+import pygame
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
+from src.entities.enemy import Enemy
+from src.entities.player import Player
+from src.systems.encyclopedia import Encyclopedia
+from src.ui.chest_ui import ChestUI
+def resolve_obstacles(entity, obstacles: list[dict]):
+def load_items_data(json_path: str = "data/items.json") -> list[dict]:
+def pick_weighted_item(items_data: list[dict]) -> dict:
+def get_room_solid_obstacles(room) -> list[dict]:
+def get_room_solid_obstacles_for_projectiles(room) -> list[dict]:
+def _is_enemy_enabled(row: dict) -> bool:
+def _enemy_floor(row: dict) -> int:
+def spawn_room_enemies(
+def apply_skill(player: Player, skill: dict):
+def open_or_interact_room(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\sound_manager.py ===
+import os
+import pygame
+class SoundManager:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\systems\__init__.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\chest_ui.py ===
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+from src.systems.asset_manager import AssetManager
+class ChestUI:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\effects.py ===
+import random
+import pygame
+class DamageText:
+class Particle:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\hud.py ===
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+def draw_hud(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\inventory_map.py ===
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+from src.systems.asset_manager import AssetManager
+class InventoryMapUI:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\levelup_popup.py ===
+import json
+import os
+import random
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+def load_skills_data(json_path: str = "data/skills.json") -> list[dict]:
+class LevelUpPopup:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\result_ui.py ===
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+class ResultUI:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\room_overlay.py ===
+import pygame
+from src.settings import COLOR_BG, SCREEN_HEIGHT, SCREEN_WIDTH
+def draw_room_center_object(
+def draw_ending_screen(
+def draw_gameover_wait_screen(
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\title_ui.py ===
+import pygame
+from src.settings import SCREEN_WIDTH, SCREEN_HEIGHT
+class TitleUI:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\ui\__init__.py ===
+=== C:\Users\kinop\made in me作品\roguelike_game\src\world\floor_generator.py ===
+import random
+from src.settings import DIRS, OPPOSITE_DIR
+from src.world.room import (
+class FloorGenerator:
+=== C:\Users\kinop\made in me作品\roguelike_game\src\world\gimmicks.py ===
+import json
+import math
+import os
+import random
+import pygame
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH, WALL_THICKNESS
+def _is_enabled_t(row: dict) -> bool:
+def _to_bool(val, default: bool = False) -> bool:
+def _to_float(val, default: float = 0.0) -> float:
+def _parse_int_list(raw) -> list[int]:
+def is_gimmick_allowed_on_floor(row: dict, floor_num: int) -> bool:
+def load_room_gimmicks(json_path: str = "data/room_gimmicks.json") -> dict[str, dict]:
+def get_floor_gimmick_pool(floor_num: int) -> list[str]:
+def has_feet_protect(inv_ui) -> bool:
+def generate_spike_cluster_rects(
+def build_room_terrain(room, raw_entries: list[dict] | None = None):
+def _plan_magma_rects(room, count: int = 3) -> list[pygame.Rect]:
+def activate_magma_fields(room, rects: list[pygame.Rect], duration: float = 5.0):
+def update_room_gimmicks(room, player, inv_ui, dt: float, sound) -> tuple[str, float]:
+def interact_wild_berry(room, player) -> str:
+def _draw_hatched_telegraph(surface: pygame.Surface, rect: pygame.Rect, timer: float):
+def draw_room_gimmicks(surface: pygame.Surface, room, assets, offset_x: float = 0, offset_y: float = 0):
+=== C:\Users\kinop\made in me作品\roguelike_game\src\world\room.py ===
+import json
+import os
+import random
+import pygame
+from src.settings import (
+from src.systems.asset_manager import AssetManager
+from src.world.gimmicks import (
+def load_room_layouts(json_path: str = "data/room_layouts.json") -> list[dict]:
+def _rect_gap(a: pygame.Rect, b: pygame.Rect) -> int:
+def _has_awkward_gap(
+class BaseRoom:
+class EntranceRoom(BaseRoom):
+class BossRoom(BaseRoom):
+class HealRoom(BaseRoom):
+class TreasureRoom(BaseRoom):
+class MonsterRoom(BaseRoom):
+class EmptyRoom(BaseRoom):
+class SecretRoom(BaseRoom):
+=== C:\Users\kinop\made in me作品\roguelike_game\src\world\__init__.py ===

@@ -64,7 +64,7 @@ class BaseRoom:
     self.floor_num = floor_num
     self.neighbors: dict[str, BaseRoom] = {}
     self.visited = False
-    self.cleared = True
+    self.cleared = False
     self.enemies = []
     self.spawned = False
 
@@ -154,7 +154,7 @@ class BaseRoom:
 
     gid = random.choice(pool)
 
-    chest_body_block: pygame.Rect | None = None
+    chest_body_block = None
     if self.room_type == "treasure":
       chest_rect = pygame.Rect(0, 0, 48, 48)
       chest_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)

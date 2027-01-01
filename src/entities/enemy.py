@@ -122,7 +122,10 @@ class Enemy:
     self.slash_jobs: list[dict] = []
     self.slash_effects: list[dict] = []
     self.beam_effects: list[dict] = []
+    self.gas_zones: list[dict] = []
     self.laser_charge: dict | None = None
+    self.gas_charge: dict | None = None
+    self._last_gas_charge: dict | None = None
     self.laser_fire_timer: float = 0.0
     self.pending_special_damage: int = 0
 
@@ -262,8 +265,10 @@ class Enemy:
 
   def _execute_special_action(self, action_name: str):
     handler = SPECIAL_ACTIONS.get(action_name)
-    if handler is not None:
-      handler(self, self.last_player_pos)
+    if handler is None:
+      print(f"[enemy] WARNING: 未登録アクション '{action_name}' ({self.id})")
+      return
+    handler(self, self.last_player_pos)
 
   @staticmethod
   def _segment_circle_hit(
@@ -329,6 +334,40 @@ class Enemy:
           bm["has_hit"] = True
           total_dmg += bm["damage"]
 
+    for gz in self.gas_zones:
+      if gz.get("hit_done") and not gz.get("tick_damage", False):
+        continue
+      if gz.get("tick_cd", 0.0) > 0.0:
+        continue
+
+      origin = pygame.Vector2(gz["origin"])
+      to_player = player_center - origin
+      dist = to_player.length()
+      max_range = float(gz.get("range", 240.0)) + player_r
+      if dist > max_range:
+        continue
+
+      if gz.get("shape") == "cone":
+        base_dir = pygame.Vector2(gz["dir"])
+        if base_dir.length_squared() > 1e-6 and dist > 1e-6:
+          cos_half = float(gz.get("cos_half_angle", 0.80))
+          if base_dir.normalize().dot(to_player.normalize()) < cos_half:
+            continue
+      else:
+        if dist > float(gz.get("radius", 92.0)) + player_r:
+          continue
+
+      gz["tick_cd"] = float(gz.get("tick_interval", 0.35))
+      gz["hit_done"] = True
+      total_dmg += int(gz.get("damage", 1))
+      status_id = gz.get("status_id")
+      if status_id:
+        gz["pending_status"] = (
+            status_id,
+            float(gz.get("status_duration", 3.5)),
+            float(gz.get("status_power", 0.03)),
+        )
+
     if self.pending_special_damage > 0:
       total_dmg += self.pending_special_damage
       self.pending_special_damage = 0
@@ -351,6 +390,8 @@ class Enemy:
       self.attack_cooldown -= dt
     if self.action_cooldown > 0:
       self.action_cooldown -= dt
+    if self.laser_fire_timer > 0:
+      self.laser_fire_timer = max(0.0, self.laser_fire_timer - dt)
 
     mods = get_status_modifiers(self.statuses)
     speed_mult = mods["speed_mult"]
@@ -398,8 +439,9 @@ class Enemy:
     next_slashes = []
     for job in self.slash_jobs:
       job["timer"] -= dt
+      interval = max(0.01, float(job.get("interval", 0.08)))
       while job["remaining"] > 0 and job["timer"] <= 0.0:
-        job["timer"] += job["interval"]
+        job["timer"] += interval
         job["remaining"] -= 1
         origin = pygame.Vector2(self.pos)
         slash_dir = pygame.Vector2(job.get("dir", (1.0, 0.0)))
@@ -437,7 +479,6 @@ class Enemy:
       if bm["timer"] <= 0.0:
         continue
 
-      # 発射時の座標を保持（追従させないことで本体移動とのズレを防ぐ）
       origin = pygame.Vector2(bm.get("origin", bm.get("start", self.pos)))
       direction = pygame.Vector2(bm["dir"])
       if direction.length_squared() <= 1e-6:
@@ -469,37 +510,16 @@ class Enemy:
         bm["end"] = origin + direction * max_len
 
       next_beams.append(bm)
-      self.beam_effects = next_beams
-
-      origin = pygame.Vector2(self.pos)
-      direction = pygame.Vector2(bm["dir"])
-      if direction.length_squared() <= 1e-6:
-        direction = pygame.Vector2(1.0, 0.0)
-      else:
-        direction = direction.normalize()
-
-      max_len = float(bm.get("length", 460.0))
-      if not bm.get("pierce_solid", False):
-        clipped_len = max_len
-        for ob in obs_list:
-          if not _is_solid_obstacle(ob):
-            continue
-          rect = ob.get("rect") if isinstance(
-              ob, dict) else getattr(ob, "rect", None)
-          if rect is None:
-            continue
-          hit_dist = self._segment_rect_end(
-              origin, direction, clipped_len, rect)
-          if hit_dist is not None and hit_dist < clipped_len:
-            clipped_len = hit_dist
-        bm["start"] = origin
-        bm["end"] = origin + direction * clipped_len
-      else:
-        bm["start"] = origin
-        bm["end"] = origin + direction * max_len
-
-      next_beams.append(bm)
     self.beam_effects = next_beams
+
+    next_gas = []
+    for gz in self.gas_zones:
+      gz["timer"] -= dt
+      if gz.get("tick_cd", 0.0) > 0.0:
+        gz["tick_cd"] = max(0.0, gz["tick_cd"] - dt)
+      if gz["timer"] > 0.0:
+        next_gas.append(gz)
+    self.gas_zones = next_gas
 
     diff = player_pos - self.pos
     dist = diff.length()
@@ -511,7 +531,6 @@ class Enemy:
             self.actions)]
         self.action_index += 1
         if self.pending_action == "water_laser":
-          # 捕捉と同時に発射方向・狙い位置を確定し、2秒間その場で停止する
           direction = diff.normalize() if dist > 1e-6 else pygame.Vector2(1, 0)
           self.laser_charge = {
               "timer": 2.0,
@@ -522,6 +541,12 @@ class Enemy:
           }
           self.pending_action = None
           self.state = "laser_charge"
+        elif self.pending_action == "gas_charge":
+          handler = SPECIAL_ACTIONS.get("gas_charge")
+          if handler is not None:
+            handler(self, player_pos)
+          self.pending_action = None
+          self.state = "gas_charge"
         else:
           self.state = "special_windup"
           self.state_timer = 0.65 * self.windup_mult * shock_cd_mult
@@ -552,9 +577,65 @@ class Enemy:
               handler(self, charge["aim_pos"], locked_dir=charge["dir"])
             except TypeError:
               handler(self, charge["aim_pos"])
-          self.state = "chase"
-          self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+          self.laser_fire_timer = 0.32
+          self.state = "laser_firing"
+          self.state_timer = 0.32
       else:
+        self.state = "chase"
+        self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+
+    elif self.state == "laser_firing":
+      self.state_timer -= dt
+      if self.state_timer <= 0.0 and self.laser_fire_timer <= 0.0:
+        self.state = "chase"
+        self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+
+    elif self.state == "gas_charge":
+      if self.gas_charge is not None:
+        gc = self.gas_charge
+        gc["timer"] -= dt
+        phase = gc.get("phase", "select")
+        if phase == "select":
+          if gc["timer"] <= 0.0:
+            # 第2段階: 選んだ缶を吸う状態へ移行（狙いも更新）
+            diff_aim = player_pos - self.pos
+            if diff_aim.length_squared() > 1e-6:
+              gc["dir"] = diff_aim.normalize()
+            gc["aim_pos"] = pygame.Vector2(player_pos)
+            gc["phase"] = "inhale"
+            inhale_dur = float(gc.get("inhale_duration", 0.90))
+            gc["duration"] = inhale_dur
+            gc["timer"] = inhale_dur
+        else:
+          if gc["timer"] <= 0.0:
+            charge = dict(gc)
+            self._last_gas_charge = charge
+            self.gas_charge = None
+            # action_1(gas_charge) の直後に action_2(gas_bress) が重複発火しないよう進める
+            if self.id == "ductopus" and self.actions:
+              cur_idx = (self.action_index - 1) % len(self.actions)
+              if self.actions[cur_idx] == "gas_charge":
+                next_idx = (self.action_index) % len(self.actions)
+                if self.actions[next_idx] == "gas_bress":
+                  self.action_index = (
+                      self.action_index + 1) % len(self.actions)
+            handler = SPECIAL_ACTIONS.get("gas_bress")
+            if handler is not None:
+              handler(self, charge["aim_pos"])
+            self.state = "gas_bress_firing"
+            self.state_timer = 0.70
+      else:
+        self.state = "chase"
+        self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+
+    elif self.state == "gas_bress_firing":
+      self.state_timer -= dt
+      if self.state_timer <= 0.0:
+        self.state = "chase"
+        self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
+    elif self.state == "gas_bress_firing":
+      self.state_timer -= dt
+      if self.state_timer <= 0.0:
         self.state = "chase"
         self.action_cooldown = 3.2 * self.cd_mult * shock_cd_mult
 
@@ -572,6 +653,12 @@ class Enemy:
           }
           self.pending_action = None
           self.state = "laser_charge"
+        elif self.pending_action == "gas_charge":
+          handler = SPECIAL_ACTIONS.get("gas_charge")
+          if handler is not None:
+            handler(self, player_pos)
+          self.pending_action = None
+          self.state = "gas_charge"
         else:
           if self.pending_action:
             self._execute_special_action(self.pending_action)
@@ -642,6 +729,109 @@ class Enemy:
       pygame.draw.circle(s, (140, 235, 215, alpha // 4), c, r, 2)
       surface.blit(s, (int(fx["pos"].x - c[0]), int(fx["pos"].y - c[1])))
 
+    gas_colors = {
+        "poison": (125, 215, 95),
+        "burn": (255, 110, 50),
+        "frostbite": (120, 210, 255),
+        "shock": (255, 230, 70),
+        "slow": (175, 135, 255),
+    }
+
+    for gz in self.gas_zones:
+      if not isinstance(gz, dict):
+        continue
+      ratio = max(
+          0.0,
+          float(gz.get("timer", 0.0)) /
+          max(0.001, float(gz.get("duration", 1.0))),
+      )
+      alpha = int(155 * ratio)
+      raw_col = gas_colors.get(
+          str(gz.get("status_id", "poison")),
+          gz.get("color", (125, 210, 90)),
+      )
+      rgb = (
+          (int(raw_col[0]), int(raw_col[1]), int(raw_col[2]))
+          if isinstance(raw_col, (tuple, list)) and len(raw_col) >= 3
+          else (125, 210, 90)
+      )
+
+      if gz.get("shape") == "cone":
+        origin = pygame.Vector2(gz.get("origin", self.pos))
+        rng = float(gz.get("range", 320.0))
+        base_dir = pygame.Vector2(gz.get("dir", (1.0, 0.0)))
+        if base_dir.length_squared() <= 1e-6:
+          base_dir = pygame.Vector2(1.0, 0.0)
+        else:
+          base_dir = base_dir.normalize()
+        spread_deg = float(gz.get("spread_deg", 96.0))
+        pad = int(rng) + 16
+        surf = pygame.Surface((pad * 2, pad * 2), pygame.SRCALPHA)
+        cx = float(pad)
+        cy = float(pad)
+        steps = 16
+        poly_pts: list[tuple[float, float]] = [(cx, cy)]
+        for i in range(steps + 1):
+          frac = -0.5 + (i / steps)
+          v = base_dir.rotate(spread_deg * frac) * rng
+          poly_pts.append((cx + float(v.x), cy + float(v.y)))
+        pygame.draw.polygon(surf, (rgb[0], rgb[1], rgb[2], alpha), poly_pts)
+        pygame.draw.polygon(
+            surf, (245, 255, 240, min(255, alpha + 60)), poly_pts, 2
+        )
+        surface.blit(surf, (int(origin.x - pad), int(origin.y - pad)))
+      else:
+        r = int(gz.get("radius", 92.0))
+        s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
+        c = (r + 8, r + 8)
+        circle_alpha = int(115 * ratio)
+        pygame.draw.circle(s, (rgb[0], rgb[1], rgb[2], circle_alpha), c, r)
+        pygame.draw.circle(
+            s, (rgb[0], rgb[1], rgb[2], min(
+                255, circle_alpha + 45)), c, int(r * 0.65)
+        )
+        pygame.draw.circle(
+            s, (210, 255, 170, min(255, circle_alpha + 60)), c, r, 2
+        )
+        pos = pygame.Vector2(gz.get("pos", gz.get("origin", self.pos)))
+        surface.blit(s, (int(pos.x - c[0]), int(pos.y - c[1])))
+
+    if self.gas_charge is not None:
+      gc = self.gas_charge
+      ratio = max(0.0, gc["timer"] / max(0.001, gc["duration"]))
+      col = gas_colors.get(gc.get("status_id", "poison"), (125, 215, 95))[:3]
+      phase = gc.get("phase", "select")
+      if phase == "select":
+        # 第1段階: 缶を掲げるリング
+        r = 34
+        s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
+        c = (r + 8, r + 8)
+        pygame.draw.circle(s, (*col, 170), c, r, 4)
+        surface.blit(s, (int(self.pos.x - c[0]), int(self.pos.y - c[1] - 28)))
+      else:
+        # 第2段階: 吸い込み（外側から中心へ収縮）
+        r = int(14 + 54 * ratio)
+        s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
+        c = (r + 8, r + 8)
+        pygame.draw.circle(s, (*col, 190), c, r, 4)
+        surface.blit(s, (int(self.pos.x - c[0]), int(self.pos.y - c[1])))
+      label = gc.get("can_label") or gc.get("status_id", "GAS")
+      tag = "缶選択" if phase == "select" else "吸引中"
+      lbl_font = pygame.font.SysFont("meiryo", 14, bold=True)
+      txt = lbl_font.render(f"{tag}:{label}", True, (255, 255, 255))
+      surface.blit(
+          txt, (int(self.pos.x - txt.get_width() // 2), int(self.rect.top - 28)))
+
+    if self.gas_charge is not None:
+      gc = self.gas_charge
+      ratio = max(0.0, gc["timer"] / max(0.001, gc["duration"]))
+      col = gas_colors.get(gc.get("status_id", "poison"), (125, 215, 95))
+      r = int(26 + 58 * ratio)
+      s = pygame.Surface((r * 2 + 16, r * 2 + 16), pygame.SRCALPHA)
+      c = (r + 8, r + 8)
+      pygame.draw.circle(s, (*col[:3], 130), c, r, 4)
+      surface.blit(s, (int(self.pos.x - c[0]), int(self.pos.y - c[1])))
+
     if self.laser_charge is not None:
       lc = self.laser_charge
       progress = 1.0 - max(0.0, lc["timer"] / max(0.001, lc["duration"]))
@@ -682,30 +872,23 @@ class Enemy:
       p0 = (start.x - min_x, start.y - min_y)
       p1 = (end.x - min_x, end.y - min_y)
 
-      if bm.get("rainbow", False):
-        colors = [
-            (255, 90, 120, alpha),
-            (255, 210, 70, alpha),
-            (90, 240, 180, alpha),
-            (110, 170, 255, alpha),
-        ]
-        phase = int(self.anim_time * 18) % len(colors)
-        outer_col = colors[phase]
-        pygame.draw.line(surf, outer_col, p0, p1, width + 8)
-        pygame.draw.line(surf, (255, 255, 255, min(
-            255, alpha + 25)), p0, p1, max(3, width // 2))
-      else:
-        outer_col = (*bm.get("color", (70, 195, 255))[:3], alpha)
-        core_col = (*bm.get("core_color", (215, 250, 255))
-                    [:3], min(255, alpha + 25))
-        pygame.draw.line(surf, outer_col, p0, p1, width + 6)
-        pygame.draw.line(surf, core_col, p0, p1, max(3, width // 2))
+      outer_col = (*bm.get("color", (70, 195, 255))[:3], alpha)
+      core_col = (*bm.get("core_color", (215, 250, 255))
+                  [:3], min(255, alpha + 25))
+      pygame.draw.line(surf, outer_col, p0, p1, width + 6)
+      pygame.draw.line(surf, core_col, p0, p1, max(3, width // 2))
 
       surface.blit(surf, (min_x, min_y))
 
     if self.hit_flash_timer > 0:
       color = (255, 255, 255)
-    elif self.state in ("special_windup", "laser_charge"):
+    elif self.state in (
+        "special_windup",
+        "laser_charge",
+        "laser_firing",
+        "gas_charge",
+        "gas_bress_firing",
+    ):
       blink = int(self.anim_time * 28) % 2 == 0
       color = (255, 220, 90) if blink else (210, 120, 255)
     elif self.state == "windup":
@@ -720,8 +903,18 @@ class Enemy:
     else:
       color = (60, 190, 90)
 
-    shake_x = int(math.sin(self.anim_time * 60.0) *
-                  3) if self.state in ("windup", "special_windup", "laser_charge") else 0
+    shake_x = (
+        int(math.sin(self.anim_time * 60.0) * 3)
+        if self.state in (
+            "windup",
+            "special_windup",
+            "laser_charge",
+            "laser_firing",
+            "gas_charge",
+            "gas_bress_firing",
+        )
+        else 0
+    )
     bob = int(math.sin(self.anim_time * 5.0) *
               3) if self.state == "chase" else 0
     draw_rect = self.rect.move(shake_x, bob)

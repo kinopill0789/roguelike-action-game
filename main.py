@@ -274,13 +274,9 @@ def main():
     last_stage = "init"
     try:
       last_stage = "player_update"
-      # 既存の player.update(...)
       last_stage = "gimmicks"
-      # 既存の update_room_gimmicks(...)
       last_stage = "enemies_and_drops"
-      # 既存の update_enemies_and_drops(...)
       last_stage = "draw"
-      # 既存の描画〜flip()
     except Exception:
       print(f"[FREEZE/ERR] stage={last_stage} dt={dt:.4f}")
       raise

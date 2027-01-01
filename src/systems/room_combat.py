@@ -37,7 +37,7 @@ RARITY_WEIGHTS = {
     "rare": 0.30,
     "legend": 0.10,
 }
-CHEST_WEAPON_CHANCE = 0.2  # 宝箱1マスあたり武器が出る確率（残りがアイテム）
+CHEST_WEAPON_CHANCE = 0.2
 
 _ITEMS_CACHE: list[dict] | None = None
 
@@ -83,6 +83,7 @@ def get_room_solid_obstacles(room) -> list[dict]:
     obs.append({"rect": chest_rect, "type": "chest"})
   return obs
 
+
 def get_room_solid_obstacles_for_projectiles(room) -> list[dict]:
   obs = get_room_solid_obstacles(room)
   solid_obs = []
@@ -103,6 +104,7 @@ def get_room_solid_obstacles_for_projectiles(room) -> list[dict]:
           continue
     solid_obs.append(ob)
   return solid_obs
+
 
 def _is_enemy_enabled(row: dict) -> bool:
   if "enable" not in row:
@@ -129,14 +131,22 @@ def spawn_room_enemies(
     difficulty: str = "normal",
     current_floor: int = 1,
 ):
+
   if room.spawned:
+    print(
+        f"[spawn] SKIP already spawned: floor={current_floor} type={room.room_type}")
     return
   room.spawned = True
+  room.cleared = False
 
   enabled_enemies = [
       e for e in enemies_data if isinstance(e, dict) and _is_enemy_enabled(e)
   ]
   if not enabled_enemies:
+    print(
+        f"[spawn] WARNING: enabled_enemies=0 "
+        f"(enemies_data_len={len(enemies_data) if enemies_data else 0})"
+    )
     return
 
   if room.room_type in ("monster", "treasure"):
@@ -156,6 +166,10 @@ def spawn_room_enemies(
           e for e in enabled_enemies if e.get("rank") in ("weak", "strong")
       ]
     if not candidates:
+      print(
+          f"[spawn] WARNING: floor={current_floor} type={room.room_type} "
+          f"enabled={len(enabled_enemies)} candidates=0"
+      )
       return
     count = random.randint(
         2, 4) if room.room_type == "monster" else random.randint(1, 3)
@@ -191,6 +205,8 @@ def spawn_room_enemies(
           x, y = tx, ty
           break
       room.enemies.append(Enemy(x, y, data, difficulty=difficulty))
+    print(
+        f"[spawn] OK: floor={current_floor} type={room.room_type} count={len(room.enemies)}")
   elif room.room_type == "boss":
     bosses = [
         e
@@ -204,6 +220,8 @@ def spawn_room_enemies(
           Enemy(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 -
                 80, bosses[0], difficulty=difficulty)
       )
+    else:
+      print(f"[spawn] WARNING: floor={current_floor} type=boss bosses=0")
 
 def apply_skill(player: Player, skill: dict):
   sid = skill.get("id", "")

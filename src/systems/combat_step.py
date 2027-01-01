@@ -1,13 +1,12 @@
 import math
 import random
 import pygame
-import random
 from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
 from src.systems.encyclopedia import Encyclopedia
 from src.systems.room_combat import resolve_obstacles
 from src.ui.effects import DamageText, Particle
 from src.combat.status_effects import EFFECT_TO_STATUS, STATUS_COLORS
-from src.ui.effects import DamageText
+
 
 def _enemy_in_shape(
     enemy_pos: pygame.Vector2,
@@ -28,7 +27,6 @@ def _enemy_in_shape(
   dir_v = facing.normalize()
 
   if shape == "cone":
-    # 三角・扇形：前方中心に角度制限（cos_limit を下げると広くなる）
     if dist > radius + enemy_radius:
       return False
     if dist == 0:
@@ -37,7 +35,6 @@ def _enemy_in_shape(
     return (dir_v.dot(to_e / dist)) >= cos_limit
 
   if shape == "rect":
-    # ほっそい長方形：origin から radius 先までの線分＋半幅 (width/2)
     half_w = max(6.0, width * 0.5) + enemy_radius
     proj = to_e.dot(dir_v)
     if proj < -enemy_radius or proj > radius + enemy_radius:
@@ -46,7 +43,6 @@ def _enemy_in_shape(
     return perp <= half_w
 
   if shape == "ring":
-    # ドーナツ型：内周は抜けて外周だけ当たる
     inner = max(0.0, radius - max(40.0, width))
     return inner <= dist <= radius + enemy_radius
 
@@ -75,6 +71,7 @@ def _damage_enemies_in_area(
         damage_texts.append(
             DamageText(e.pos.x, e.rect.top - 6, f"{dmg}!", color)
         )
+
 
 _PENDING_MULTI_SLASH_JOBS: list[dict] = []
 _PENDING_RAY_JOBS: list[dict] = []
@@ -107,9 +104,11 @@ def _norm_dir(vec) -> pygame.Vector2:
   return v.normalize()
 
 
-def _ray_length_to_wall(origin: pygame.Vector2, direction: pygame.Vector2, wall_thickness: int = 48) -> float:
-  from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
-
+def _ray_length_to_wall(
+    origin: pygame.Vector2,
+    direction: pygame.Vector2,
+    wall_thickness: int = 48,
+) -> float:
   d = _norm_dir(direction)
   min_x = wall_thickness
   max_x = SCREEN_WIDTH - wall_thickness
@@ -128,7 +127,12 @@ def _ray_length_to_wall(origin: pygame.Vector2, direction: pygame.Vector2, wall_
   return min(ts) if ts else 600.0
 
 
-def _segment_circle_hit(p0: pygame.Vector2, p1: pygame.Vector2, center: pygame.Vector2, radius: float) -> bool:
+def _segment_circle_hit(
+    p0: pygame.Vector2,
+    p1: pygame.Vector2,
+    center: pygame.Vector2,
+    radius: float,
+) -> bool:
   seg = p1 - p0
   seg_len_sq = seg.length_squared()
   if seg_len_sq <= 1e-6:
@@ -159,7 +163,6 @@ def activate_active_skill(
     projectiles.append(Projectile(player.pos, player.facing, dmg, 420))
     return f"{skill.get('name', 'スキル')} 発動！"
 
-  # 1. 破傷風（3ダメ × 11回、連続切りつけ）
   if sid == "tetanus" or eff == "air_slash":
     aim = _norm_dir(getattr(player, "facing", (1, 0)))
     hits = max(1, _to_int(skill.get("hits"), 11))
@@ -178,7 +181,6 @@ def activate_active_skill(
     })
     return f"{skill.get('name', '破傷風')} 発動！"
 
-  # 2. プリズムレイ（発生2秒 → 壁まで貫通レーザー、50ダメ、同範囲で連続ヒットしない）
   if sid == "prism_ray":
     aim = getattr(player, "aim_dir", None) or getattr(player, "facing", None)
     direction = pygame.Vector2(aim) if aim is not None else pygame.Vector2(1, 0)
@@ -217,7 +219,6 @@ def activate_active_skill(
               DamageText(e.pos.x, e.rect.top - 8, f"{dmg}", (180, 240, 255))
           )
 
-    # 描画キューがあるならそこに積む（なければ既存の draw_skill_effects 側で参照）
     if "_PLAYER_BEAMS" in globals():
       globals()["_PLAYER_BEAMS"].append({
           "start": start,
@@ -226,8 +227,8 @@ def activate_active_skill(
           "timer": 0.25,
           "duration": 0.25,
       })
+    return f"{skill.get('name', 'プリズムレイ')} 発動！"
 
-  # 3. 原罪の落果（前方にリンゴ落下・30ダメ → 拾って最大HPの15%回復）
   if sid == "down_apple" or eff == "gravitation":
     aim = _norm_dir(getattr(player, "facing", (1, 0)))
     drop_pos = pygame.Vector2(player.pos) + aim * 90.0
@@ -292,7 +293,6 @@ def update_skill_effects(
   if dt <= 0:
     return toast_msg, toast_timer
 
-  # 破傷風（多段斬撃）
   next_slashes = []
   for job in _PENDING_MULTI_SLASH_JOBS:
     if job.get("follow_player"):
@@ -317,7 +317,6 @@ def update_skill_effects(
       next_slashes.append(job)
   _PENDING_MULTI_SLASH_JOBS[:] = next_slashes
 
-  # プリズムレイ（2秒チャージ → 壁まで貫通・1本につき1体1回）
   next_rays = []
   for ray in _PENDING_RAY_JOBS:
     origin = ray["origin"]
@@ -339,8 +338,9 @@ def update_skill_effects(
       eid = id(e)
       if eid in hit_ids:
         continue
-      enemy_r = max(18.0, float(
-          getattr(e, "rect", pygame.Rect(0, 0, 32, 32)).width) * 0.5)
+      enemy_r = max(
+          18.0, float(getattr(e, "rect", pygame.Rect(0, 0, 32, 32)).width) * 0.5
+      )
       if _segment_circle_hit(origin, end_pos, e.pos, ray["half_width"] + enemy_r):
         hit_ids.add(eid)
         e.take_damage(ray["damage"])
@@ -354,7 +354,6 @@ def update_skill_effects(
       next_rays.append(ray)
   _PENDING_RAY_JOBS[:] = next_rays
 
-  # 原罪の落果（拾って最大HPの15%回復）
   next_apples = []
   for ap in _PICKABLE_APPLES:
     ap["ttl"] -= dt
@@ -374,11 +373,11 @@ def update_skill_effects(
 
 
 def draw_skill_effects(surface: pygame.Surface):
-  # プリズムレイ描画（溜め線 → 本レーザー）
   for ray in _PENDING_RAY_JOBS:
     origin = ray["origin"]
     end_pos = ray.get("end_pos") or (
-        origin + ray["dir"] * _ray_length_to_wall(origin, ray["dir"]))
+        origin + ray["dir"] * _ray_length_to_wall(origin, ray["dir"])
+    )
     p0 = (int(origin.x), int(origin.y))
     p1 = (int(end_pos.x), int(end_pos.y))
     if ray["phase"] == "charge":
@@ -387,13 +386,15 @@ def draw_skill_effects(surface: pygame.Surface):
       pygame.draw.line(surface, (90, 210, 255), p0, p1, 26)
       pygame.draw.line(surface, (235, 255, 255), p0, p1, 10)
 
-  # 落下リンゴ描画
   for ap in _PICKABLE_APPLES:
     c = (int(ap["pos"].x), int(ap["pos"].y))
     pygame.draw.circle(surface, (215, 45, 55), c, 13)
     pygame.draw.circle(surface, (255, 130, 130), (c[0] - 4, c[1] - 4), 4)
-    pygame.draw.rect(surface, (80, 185, 70),
-                     (c[0] - 1, c[1] - 17, 7, 5), border_radius=2)
+    pygame.draw.rect(
+        surface, (80, 185, 70), (c[0] - 1, c[1] - 17, 7, 5), border_radius=2
+    )
+
+
 def update_slashes(
     slashes: list,
     enemies: list,
@@ -431,6 +432,7 @@ def update_slashes(
     if s.update(dt_sim):
       new_slashes.append(s)
   return new_slashes, hitstop_add
+
 
 def update_projectiles(
     projectiles: list,
@@ -478,7 +480,6 @@ def update_projectiles(
             st_hook = getattr(player, "apply_status", None)
             if callable(st_hook):
               st_hook("poison", duration=4.0, power=0.04, rate=0.02)
-          # giar_shot はダメージのみ（状態異常なし）
         hit = True
     elif not hit:
       for e in getattr(room, "enemies", []):
@@ -501,6 +502,7 @@ def update_projectiles(
     if not hit and p.update(dt_sim):
       new_proj.append(p)
   return new_proj, hitstop_add
+
 
 def _apply_player_damage(
     raw_dmg: int,
@@ -528,6 +530,7 @@ def _apply_player_damage(
   sound.play_se("damage")
   return 0.6, toast_msg, toast_timer
 
+
 def update_enemies_and_drops(
     room,
     player,
@@ -548,32 +551,27 @@ def update_enemies_and_drops(
   hitstop_add = 0.0
   pits = getattr(room, "pits", [])
 
+  room_obstacles = (
+      list(getattr(room, "obstacles", []))
+      + list(getattr(room, "walls", []))
+  )
   alive_enemies = []
-  for e in room.enemies:
-    if e.is_alive:
-      pits = getattr(room, "pits", [])
-      room_obstacles = (
-          list(getattr(room, "obstacles", []))
-          + list(getattr(room, "walls", []))
-      )
-    alive_enemies = []
+
   for e in room.enemies:
     if e.is_alive:
       e.update(
           dt_sim,
           player.pos,
-          pits=getattr(room, "pits", []),
+          pits=pits,
           obstacles=room_obstacles,
       )
       resolve_obstacles(e, solid_obs)
-    # 以下デバッグ用の技　提出時には消すこと
-    # ここから
+
     dbg_msg = getattr(e, "debug_toast", "")
     if dbg_msg:
       setattr(e, "debug_toast", "")
       toast_msg = dbg_msg
       toast_timer = 1.5
-      # ここまで
 
     e_on_pit = any(e.rect.colliderect(pit["rect"]) for pit in pits)
     if e_on_pit:
@@ -598,6 +596,15 @@ def update_enemies_and_drops(
               sp_dmg, player, inv_ui, sound, player_hit_inv, toast_msg, toast_timer
           )
 
+      for gz in getattr(e, "gas_zones", []):
+        pending = gz.pop("pending_status", None)
+        if pending and hasattr(player, "apply_status"):
+          st_id, st_dur, st_pow = pending
+          try:
+            player.apply_status(st_id, duration=st_dur, power=st_pow)
+          except TypeError:
+            pass
+
       atk_rect = getattr(e, "attack_rect", None)
       if (
           atk_rect is not None
@@ -609,26 +616,6 @@ def update_enemies_and_drops(
         player_hit_inv, toast_msg, toast_timer = _apply_player_damage(
             e.atk, player, inv_ui, sound, player_hit_inv, toast_msg, toast_timer
         )
-      atk_rect = getattr(e, "attack_rect", None)
-      if (
-          atk_rect is not None
-          and not getattr(e, "attack_has_hit", False)
-          and atk_rect.colliderect(player.rect)
-          and player.dodge_active_timer <= 0
-      ):
-        if hasattr(e, "check_special_hit") and player.dodge_active_timer <= 0:
-          sp_dmg = e.check_special_hit(player.rect)
-        if sp_dmg > 0 and player_hit_inv <= 0:
-          dmg = sp_dmg // 2 if player.is_guarding else sp_dmg
-          player.hp = max(0, player.hp - max(1, dmg))
-          sound.play_se("damage")
-          player_hit_inv = 0.6
-        e.attack_has_hit = True
-        if player_hit_inv <= 0:
-          dmg = e.atk // 2 if player.is_guarding else e.atk
-          player.hp = max(0, player.hp - max(1, dmg))
-          sound.play_se("damage")
-          player_hit_inv = 0.6
 
       if e.rect.colliderect(player.rect) and player.dodge_active_timer <= 0:
         diff = player.pos - e.pos
@@ -641,9 +628,7 @@ def update_enemies_and_drops(
         e.rect.center = (int(e.pos.x), int(e.pos.y))
 
       alive_enemies.append(e)
-      continue
-
-    if not e.is_alive:
+    else:
       edata = getattr(e, "data", {})
       encyclopedia.unlock("monsters", edata.get("id", getattr(e, "name", "")))
       player.exp += e.exp
@@ -703,8 +688,9 @@ def handle_player_pit_collision(
       overlap_right = orect.right - player.rect.left
       overlap_top = player.rect.bottom - orect.top
       overlap_bottom = orect.bottom - player.rect.top
-      min_overlap = min(overlap_left, overlap_right,
-                        overlap_top, overlap_bottom)
+      min_overlap = min(
+          overlap_left, overlap_right, overlap_top, overlap_bottom
+      )
       if min_overlap == overlap_left:
         player.rect.right = orect.left
       elif min_overlap == overlap_right:
@@ -740,6 +726,7 @@ def handle_player_pit_collision(
 
   return room, player_hit_inv, "", 0.0
 
+
 def apply_skill_statuses_on_hit(
     enemy,
     skills_data: list[dict],
@@ -760,7 +747,8 @@ def apply_skill_statuses_on_hit(
     status_id = str(sk.get("status_id") or "").strip().lower()
     if not status_id:
       status_id = EFFECT_TO_STATUS.get(
-          str(sk.get("effect_id") or "").strip().lower(), "")
+          str(sk.get("effect_id") or "").strip().lower(), ""
+      )
     if not status_id:
       continue
 
@@ -771,13 +759,18 @@ def apply_skill_statuses_on_hit(
 
     duration = _to_float(sk.get("status_duration"), 4.0) + 0.5 * (lv - 1)
     default_power = 0.10 if status_id == "instant_death" else (
-        0.0 if status_id == "shock" else 0.03)
+        0.0 if status_id == "shock" else 0.03
+    )
     power = _to_float(sk.get("status_power"), default_power)
-    rate = _to_float(sk.get("status_rate"),
-                     0.02 if status_id == "poison" else 0.0)
+    rate = _to_float(
+        sk.get("status_rate"), 0.02 if status_id == "poison" else 0.0
+    )
 
-    steps = [power, power * 2.0, power *
-             3.5] if status_id == "poison" and power > 0 else None
+    steps = (
+        [power, power * 2.0, power * 3.5]
+        if status_id == "poison" and power > 0
+        else None
+    )
     applied, reason = enemy.apply_status(
         status_id,
         duration=duration,
@@ -789,16 +782,25 @@ def apply_skill_statuses_on_hit(
     if damage_texts is not None and show_damage_numbers:
       if applied and reason == "instant_kill":
         damage_texts.append(
-            DamageText(enemy.pos.x, enemy.rect.top - 24,
-                       "INSTANT KILL!", STATUS_COLORS["instant_death"])
+            DamageText(
+                enemy.pos.x,
+                enemy.rect.top - 24,
+                "INSTANT KILL!",
+                STATUS_COLORS["instant_death"],
+            )
         )
       elif applied:
         damage_texts.append(
-            DamageText(enemy.pos.x, enemy.rect.top - 24, status_id.upper(),
-                       STATUS_COLORS.get(status_id, (255, 220, 120)))
+            DamageText(
+                enemy.pos.x,
+                enemy.rect.top - 24,
+                status_id.upper(),
+                STATUS_COLORS.get(status_id, (255, 220, 120)),
+            )
         )
       elif reason == "boss_immune":
         damage_texts.append(
-            DamageText(enemy.pos.x, enemy.rect.top -
-                       24, "IMMUNE", (200, 200, 220))
+            DamageText(
+                enemy.pos.x, enemy.rect.top - 24, "IMMUNE", (200, 200, 220)
+            )
         )
